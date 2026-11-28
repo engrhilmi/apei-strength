@@ -354,6 +354,17 @@ svg.ic{width:1.08em;height:1.08em;vertical-align:-.17em;fill:none;stroke:current
  nav .navback{margin:0 0 0 6px;padding:4px 10px;font-size:13px}
 }
 @media(min-width:700px) and (max-width:1250px){ nav a,:root[data-look=formal] nav a{padding:8px 7px;font-size:13px} }
+/* v4.46 — phones: the ☰ menu and the 🔔 list open as a full-width sheet that is always on screen */
+@media(max-width:700px){
+ .umenu-list,.umenu-list.notes{position:fixed;left:8px;right:8px;top:8px;min-width:0;max-width:none;width:auto;max-height:calc(100dvh - 16px);max-height:calc(100vh - 16px);overflow-y:auto;z-index:200;-webkit-overflow-scrolling:touch}
+ .umenu-list button,.umenu-list .umlink{padding:11px 12px;font-size:15px}
+}
+.umenu-list button.umclose{display:none}
+.login .btn,.login button{white-space:normal;height:auto;max-width:100%}
+.autoscroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+@media(max-width:700px){input:not([type=checkbox]):not([type=radio]),select,textarea,.in{font-size:16px!important}}
+
+@media(max-width:700px){.umenu-list button.umclose{display:block;float:right;padding:2px 10px;font-size:22px;line-height:1}}
 :root[data-look=formal] .panel{border-radius:10px;border-color:var(--line);box-shadow:var(--shadow);padding:16px 18px}
 :root[data-look=formal] .panel>h2,:root[data-look=formal] .ph h2{font-size:16.5px;color:light-dark(var(--band),#e6ebf5);padding-left:10px;border-left:3px solid var(--gold);line-height:1.25}
 :root[data-look=formal] h3{color:light-dark(var(--band),#e6ebf5)}
@@ -1042,7 +1053,7 @@ function boot(){ setTimeout(actLogin,1200); setTimeout(()=>{ if(S.user&&role()!=
     ${role()!=="viewer"?`<div class="umenu"><button class="btn s bell" data-act="bell" title="Notifications">🔔<span class="badge" id="bellN" hidden></span></button><div class="umenu-list notes" id="bellList" hidden></div></div>`:""}
     <div class="umenu"><button class="btn s ubtn" data-act="menuToggle" aria-haspopup="true" aria-expanded="false" title="Your account">☰ <span>${whoLabel()}</span></button>
       <div class="umenu-list" id="umenu" hidden role="menu">
-        <div class="umenu-who">${h(me().name||"")}<small>${h(ROLES[role()]||"")}${mySchool()?" · "+h(mySchool()):""}</small></div>
+        <div class="umenu-who"><button class="umclose" data-act="menuClose" aria-label="Close menu">✕</button>${h(me().name||"")}<small>${h(ROLES[role()]||"")}${mySchool()?" · "+h(mySchool()):""}</small></div>
         <div class="umsec">Portals</div>
         ${PORTALS.filter(p=>p.show()).map(p=>`<a href="${h(p.url)}" role="menuitem" class="umlink">${p.icon} ${h(p.name)} <span class="mute" style="font-weight:500">↗</span></a>`).join("")||`<div class="mini mute" style="padding:4px 12px">No other portals for your account</div>`}
         <div class="umsec">Tools</div>
@@ -5784,6 +5795,14 @@ function attKids(code, day){ const k=S.params.aL; if(!k) return ""; const X=S.at
 { const o=attTabHtml; attTabHtml=function(){ const x=o(); if((S.params.at||"today")!=="today") return x; const day=S.params.d&&S.params.d<=isoDay(Date.now())?S.params.d:isoDay(Date.now());
   return x.replace(/<table class="sttab"><tr><th>School<\/th><th class="n">Sections marked<\/th>[\s\S]*?<\/table>/, attCards(day)); }; }
 
+/* ---------- v4.46 — phones and small windows: any table wider than its box gets its own side-scroll, so the page never spills off the screen ---------- */
+{ let busy=false; const fit=()=>{ busy=false; const root=document.getElementById("app"); if(!root) return;
+    for(const t of root.querySelectorAll("table")){ if(t.closest(".scroll,.autoscroll,.attG,.rcpt,.paper")) continue; const box=t.parentElement; if(!box) continue;
+      if(t.offsetWidth>box.clientWidth+2){ let sc=false; for(let p=box;p&&p!==root;p=p.parentElement){ const ox=getComputedStyle(p).overflowX; if(ox==="auto"||ox==="scroll"){ sc=true; break; } } if(sc) continue;
+        const w=document.createElement("div"); w.className="autoscroll"; box.insertBefore(w,t); w.appendChild(t); } } };
+  new MutationObserver(()=>{ if(!busy){ busy=true; requestAnimationFrame(fit); } }).observe(document.documentElement,{childList:true,subtree:true});
+  addEventListener("resize",()=>{ if(!busy){ busy=true; requestAnimationFrame(fit); } }); }
+
 /* =====================================================================
    13) STUDENT DATA BANK — one record per student, filled gradually.
    Strength figures keep coming from the counters, so a half-filled register never breaks them.
@@ -6184,7 +6203,7 @@ const ACT = {
         <button class="btn p">Create new login</button></form></div>
       <div class="row"><button class="btn" data-act="closeModal">Close</button></div>`,"wide"); },
   pwMail: async el => { const u=S.users.find(x=>x.uid===el.dataset.id); try{ await DB.resetPw(u.email); toast("Reset link sent to "+u.email); closeModal(); }catch(e){ toast("Could not send: "+(e.code||e.message),true); } },
-  bell: () => { const L=$("#bellList"); L.hidden=!L.hidden; if(!L.hidden){ const N=notes(); L.innerHTML=`<div class="umenu-who">Notifications</div>`+bellHtml(N); try{ const s=seenSet(); N.filter(x=>x.id.startsWith("d_")||x.id.startsWith("rj_")).forEach(x=>s.add(x.id)); localStorage.setItem("apeis_seen",JSON.stringify([...s].slice(-200))); }catch(e){} setTimeout(bellPaint,1500); } },
+  bell: () => { const L=$("#bellList"); L.hidden=!L.hidden; if(!L.hidden){ const N=notes(); L.innerHTML=`<div class="umenu-who">Notifications<button class="umclose" data-act="bell" aria-label="Close">✕</button></div>`+bellHtml(N); try{ const s=seenSet(); N.filter(x=>x.id.startsWith("d_")||x.id.startsWith("rj_")).forEach(x=>s.add(x.id)); localStorage.setItem("apeis_seen",JSON.stringify([...s].slice(-200))); }catch(e){} setTimeout(bellPaint,1500); } },
   reqUnlock: () => reqDlg(),
   reqCancel: async el => { await DB.apply({set:[],inc:[],upd:[{col:"requests",id:el.dataset.id,data:{status:"cancelled",decidedAt:TS}}]}); toast("Request cancelled."); },
   reqOk: async el => { if(!canDecide()) return; const r=S.reqs.find(x=>x.id===el.dataset.id); if(!r) return; const e=new Date(); e.setHours(23,59,0,0); const until=el.dataset.m==="eod"?e.getTime():Date.now()+Number(el.dataset.m)*60e3;
@@ -6207,7 +6226,8 @@ const ACT = {
     toast("Testing the key with Google…"); try{ const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:"Reply with the single word OK"}]}]})}); const j=await r.json(); if(!r.ok) throw new Error(j.error?.message||("HTTP "+r.status)); }
     catch(e){ toast("The key did not work: "+e.message,true); return; }
     await DB.apply({set:[{col:"secrets",id:"ai",data:{key,model,at:TS,by:me().name||""}}],upd:[],inc:[]}); S.ai={key,model}; fillRegion("stBody",true); toast("Form reading is switched on and the key works."); },
-  menuToggle: el => { const m=$("#umenu"); m.hidden=!m.hidden; el.setAttribute("aria-expanded",String(!m.hidden)); },
+  menuClose: () => { const m=$("#umenu"); if(m) m.hidden=true; document.querySelector(".ubtn")?.setAttribute("aria-expanded","false"); },
+  menuToggle: el => { const m=$("#umenu"); m.hidden=!m.hidden; document.querySelector(".ubtn")?.setAttribute("aria-expanded",String(!m.hidden)); },
   promoSchool: el => { promoState().school=el.dataset.id; fillRegion("stBody",true); },
   promoReset: () => { const P=promoState(); delete P.map[P.school]; delete P.stay[P.school]; delete P.lv[P.school]; promoSave(); fillRegion("stBody",true); },
   repDel: el => { delete promoState().rep[el.dataset.id]; promoSave(); fillRegion("stBody",true); },
