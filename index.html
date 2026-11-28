@@ -341,6 +341,7 @@ svg.ic{width:1.08em;height:1.08em;vertical-align:-.17em;fill:none;stroke:current
 :root[data-look=formal] .band .btn{background:transparent;border-color:rgba(255,255,255,.22);font-weight:600}
 :root[data-look=formal] .band .btn:hover{border-color:var(--gold);background:rgba(201,162,39,.12)}
 :root[data-look=formal] .gsearch input{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.18)}
+.gsearch input,.gsearch input:focus,:root[data-look=formal] .gsearch input:focus{background:rgba(255,255,255,.14);color:#fff;-webkit-text-fill-color:#fff;caret-color:#fff;outline:2px solid rgba(212,175,55,.6)}
 :root[data-look=formal] nav{background:var(--band2);box-shadow:0 2px 6px rgba(10,26,54,.12)}
 :root[data-look=formal] nav a{color:#c9d3e8;font-weight:600;letter-spacing:.2px;font-size:14px}
 :root[data-look=formal] nav a:hover{color:#fff}
@@ -855,7 +856,7 @@ const Fire = {
     if(role()==="teacher"){ let dn; const rd=new Promise(r=>dn=r), f2={}, g2=k=>{ f2[k]=1; if(f2.s&&f2.c) dn(); };   // a class teacher reads only what marking attendance needs
       on(m.doc(db,"settings","app"), d=>{ S.settings=d.data()||{}; g2("s"); if(lockFor(S.user,S.settings)){ this.onAuth(this.auth.currentUser); return; } refresh(); });
       on(m.collection(db,"schools"), q=>{ S.schools=Object.fromEntries(q.docs.map(d=>[d.id,data(d)])); g2("c"); refresh(); });
-      return Promise.race([rd, sleep(9000)]); }
+      this.mailOn(m,db); return Promise.race([rd, sleep(9000)]); }
     on(m.doc(db,"settings","app"), d=>{ S.settings=d.data()||{}; waitNow(); got("settings"); if(lockFor(S.user,S.settings)){ this.onAuth(this.auth.currentUser); return; } refresh(); });
     on(m.collection(db,"schools"), q=>{ S.schools=Object.fromEntries(q.docs.map(d=>[d.id,data(d)])); got("schools"); refresh(); });
     on(m.collection(db,"strength"), q=>{ S.strength=Object.fromEntries(q.docs.map(d=>{ const x=d.data(); return [d.id,{d:x.d||{},w:x.w||{},c:x.c||{}}]; })); got("strength"); refresh(); });
@@ -877,10 +878,11 @@ const Fire = {
     on(m.collection(db,"dcare"), q=>{ S.dcare=Object.fromEntries(q.docs.map(d=>[d.id,data(d)])); refresh(); });
     if(isSA()||role()==="hq") on(m.query(m.collection(db,"dcReq"), m.where("status","==","pending")), q=>{ S.dcReq=q.docs.map(data); refresh(); });
     else if(role()==="clerk") on(m.query(m.collection(db,"dcReq"), m.where("school","==",me().school)), q=>{ S.dcReq=q.docs.map(data); refresh(); });
-    return Promise.race([ready, sleep(9000)]);
+    if(!isSA()&&mailOfficer()) on(m.collection(db,"users"), q=>{ S.users=q.docs.map(d=>({uid:d.id,...d.data()})); refresh(); });
+    this.mailOn(m,db); return Promise.race([ready, sleep(9000)]);
   },
   stop(){ this.gen=(this.gen||0)+1; this.unsub.forEach(f=>f()); this.unsub=[]; },
-  async signIn(email,pw){ await this.m.signInWithEmailAndPassword(this.auth, asEmail(email), pw); },
+  async signIn(email,pw){ S._pw=pw; await this.m.signInWithEmailAndPassword(this.auth, asEmail(email), pw); },
   async signOut(){ await this.m.signOut(this.auth); },
   /* a new person asks for an account: the login is made at once, but it works only after the Super Admin approves the request */
   async signUp(email, pw, d){ const m=this.m; this.signingUp=true; try{ const cred=await m.createUserWithEmailAndPassword(this.auth, asEmail(email), pw);
@@ -1026,7 +1028,7 @@ function boot(){ setTimeout(actLogin,1200); setTimeout(()=>{ if(S.user&&role()!=
   app.innerHTML = `
   <div class="band" id="band"><div class="bandtop"><div class="brandrow">${ST().logo?`<img src="${h(ST().logo)}" alt="" class="logo">`:""}<div><h1>${h(ST().appTitle||(ST().org||"APEIs Peshawar Garrison")+" — Strength Portal")}</h1>
     <small>${ST().appSub?h(ST().appSub)+" · ":""}Session ${h(sessLabel())} · ${DEMO?"Demo mode (this browser only)":"Live (Firebase)"}</small></div></div>
-    <div class="whocol"><div class="who">${DEMO?`<span class="chip demo">DEMO</span>`:""}${canAI()?`<button class="btn s" data-act="aiOpen" title="Ask the portal a question (AI) — figures only are sent to Google">🤖 Ask</button>`:""}
+    <div class="whocol"><div class="who">${DEMO?`<span class="chip demo">DEMO</span>`:""}<button class="btn s" data-act="gotoOpen" title="Go to any page or tab (Ctrl+K)">⚡ Go to</button>${canAI()?`<button class="btn s" data-act="aiOpen" title="Ask the portal a question (AI) — figures only are sent to Google">🤖 Ask</button>`:""}
     <button class="btn s" id="undoBtn" data-act="undoDlg" title="Undo your last change" hidden>↶ Undo</button>
     <button class="btn s" data-act="reload" title="Fetch the latest figures again">⟳ Refresh</button>
     ${role()!=="viewer"?`<div class="umenu"><button class="btn s bell" data-act="bell" title="Notifications">🔔<span class="badge" id="bellN" hidden></span></button><div class="umenu-list notes" id="bellList" hidden></div></div>`:""}
@@ -1037,6 +1039,8 @@ function boot(){ setTimeout(actLogin,1200); setTimeout(()=>{ if(S.user&&role()!=
         ${PORTALS.filter(p=>p.show()).map(p=>`<a href="${h(p.url)}" role="menuitem" class="umlink">${p.icon} ${h(p.name)} <span class="mute" style="font-weight:500">↗</span></a>`).join("")||`<div class="mini mute" style="padding:4px 12px">No other portals for your account</div>`}
         <div class="umsec">Tools</div>
         ${canAI()?`<button data-act="aiOpen" role="menuitem">🤖 Ask the portal (AI)</button>`:""}
+        <button data-act="gotoOpen" role="menuitem">⚡ Go to anything… <span class="mute" style="font-weight:500">Ctrl+K</span></button>
+        <button data-act="go" data-id="mail" role="menuitem">📨 Messages</button>
         <button data-act="freeform" role="menuitem">✂ Freeform print (snip & arrange)</button>
         <div class="umsec">Display</div>
         <div class="zoomc" style="display:flex;gap:4px;align-items:center;padding:6px 10px" title="Text size of tables (this computer only)"><span style="flex:1;font-size:14px;font-weight:600;white-space:nowrap">🔍 Table text</span><button class="btn s" data-act="tz" data-d="-1" aria-label="Smaller">A−</button><button class="btn s" data-act="tz" data-d="0" id="tzV">${Math.round(tzNow()*100)}%</button><button class="btn s" data-act="tz" data-d="1" aria-label="Larger">A+</button></div>
@@ -1045,6 +1049,7 @@ function boot(){ setTimeout(actLogin,1200); setTimeout(()=>{ if(S.user&&role()!=
         <div class="umsec">Help</div>
         <button data-act="guide" role="menuitem">📘 User guide</button>
         <div class="umsec">Account</div>
+        <button data-act="myAcct" role="menuitem">👤 My account — name, phone, CNIC, Gmail login</button>
         ${DEMO?`<button data-act="switchUser" role="menuitem">⇄ Switch role</button>`:`<button data-act="pwDlg" role="menuitem">🔑 Change password</button>`}
         <button data-act="signOut" role="menuitem" class="danger">⏻ Sign out</button></div></div></div><div class="syncrow"><span class="sync" id="syncDot"></span></div></div></div>
     ${canSeeStudents()?`<div class="gsearch combo"><input id="gq" placeholder="🔍 Search students in ${ownOnly()?"your school":"all schools"} — name, Adm No, class (e.g. 9a), father CNIC, phone…  (press /)" autocomplete="off" aria-label="Search students"><div class="combo-list" id="gqList" hidden></div></div>`:""}</div>
@@ -1194,7 +1199,7 @@ function kpiHtml(codes, w, rows, kind){
     ${K(`data-act="go" data-id="transfers"`,h(L("kTransit")),pend,"awaiting receiving school","","kg2")}
     ${K(`data-act="go" data-id="waiting" data-p="tab=tfr"`,h(L("kTreq")),tr,"pending, by seniority","","kg2")}
     ${K(`data-act="drill" data-m="wait"`,h(L("w")),nf(t.wait),"school & class wise","","kg2")}
-    ${offerKpi(codes,t,K)}
+    ${offerKpi(codes,t,K)}${typeof attKpi==="function"?attKpi(codes,K):""}
     ${K(`data-act="go" data-id="daycare"`,h(L("kDc")),nf(dc.str),`of ${nf(dc.cap)} places · ${nf(Math.max(0,dc.cap-dc.str))} vacant`,"","kg4")}
     ${K(`data-act="go" data-id="drill" data-p="m=cat"`,h(L("kCats")),nf(Object.values(catTotals(codes)).reduce((a,v)=>a+v,0)),`${cats().length} categories`,"","kg3")}
     ${canSeeStudents()?K(`data-act="go" data-id="students" data-p="tab=chk"`,h(L("kDb")),`${(nOn/(t.str||1)*100).toFixed(1)}%`,`${nf(nOn)} of ${nf(t.str)} students entered`,"","kg3"):""}
@@ -4041,7 +4046,7 @@ const WA_HELP = [["{org}","Organisation name"],["{date} {time}","Today's date / 
 /* =====================================================================
    9) SETUP (Super Admin only) — everything is editable here
    ===================================================================== */
-const SETUP_GROUPS = [["Schools & strength","#1d4ed8",["schools","opening","catopen","stages","session"]],["Lists & fields","#7c3aed",["cats","actions","stufields","appfields","fees"]],["People, words & look","#0f766e",["users","ai","labels","general"]],["Reports, sharing & safety","#b45309",["presets","wa","live","data"]]];
+const SETUP_GROUPS = [["Schools & strength","#1d4ed8",["schools","opening","catopen","stages","session"]],["Lists & fields","#7c3aed",["cats","actions","stufields","appfields","fees","lists2"]],["People, words & look","#0f766e",["users","bulk","ai","labels","general"]],["Reports, sharing & safety","#b45309",["presets","wa","live","data"]]];
 const SETUP_INFO = { schools:["🏫","Schools, classes, sections, seats"], opening:["📊","Starting figures · replace from sheet"], catopen:["🏷","Category figures per section"], stages:["🧮","How classes add up (EYS, Primary…)"], session:["🎓","Promotion to the next session"],
   users:["👥","Logins, roles, permissions, passwords"], ai:["🤖","Reading forms & parents' messages"], cats:["🔢","The numbered category list"], actions:["⚙","Admission, withdrawal… entry types"], stufields:["🧾","Columns of the student record"], appfields:["📝","Extra columns for applicants"], fees:["💰","Monthly fee by category & class"],
   labels:["🔤","Change any word in the portal"], general:["🎨","Name, deadlines, colours, credit line"], presets:["🖨","Saved report layouts"], wa:["💬","WhatsApp message wording"], live:["📱","Live QR code — print with a login"], data:["🛡","Backup, search index, clean-ups"] };
@@ -5265,7 +5270,7 @@ VIEWS.tests = {
   regions:{ tsBody(){ const p=S.params, sch=schoolList().filter(s=>!mySchool()||s.code===mySchool()), code=p.tsS&&sch.some(s=>s.code===p.tsS)?p.tsS:(mySchool()||sch[0]?.code), sc=S.schools[code]; if(!sc) return "";
     const cl=p.tsC&&sc.classes.some(c=>c.cl===p.tsC)?p.tsC:(sc.classes.find(c=>S.waiting.some(w=>w.school===code&&w.cl===c.cl))||sc.classes[0]).cl, id=testId(code,cl);
     if(!S.tcfg||S.tcfg.id!==id){ S.tcfg={id,loading:1}; DB.getDoc("tests",id).then(d=>{ S.tcfg={id,...(d||{})}; fillRegion("tsBody",true); }).catch(()=>{ S.tcfg={id}; }); }
-    const T=S.tcfg, total=Number(T.total)||100, pass=Number(T.pass)||Math.round(total*0.4), c=sc.classes.find(x=>x.cl===cl), st=classStats(code,c), offered=S.waiting.filter(w=>w.school===code&&w.cl===cl&&w.status===OFFER_ST).length, vac=Math.max(0,st.auth-st.str-offered);
+    const T=S.tcfg, total=Number(T.total)||100, pass=Number(T.pass)||Math.round(total*((Number(ST().cfg?.passPct)||40)/100)), c=sc.classes.find(x=>x.cl===cl), st=classStats(code,c), offered=S.waiting.filter(w=>w.school===code&&w.cl===cl&&w.status===OFFER_ST).length, vac=Math.max(0,st.auth-st.str-offered);
     const A=S.waiting.filter(w=>w.school===code&&w.cl===cl&&!["Admitted","Cancelled"].includes(w.status)).sort((a,b)=>{ const x=mk(a),y=mk(b); return (y??-1)-(x??-1)||(a.date||"").localeCompare(b.date||""); });
     let rank=0; const may=canEnter(code);
     return `<div class="ph"><h2>🧪 Entrance test — results and merit list</h2><div class="pills">${mySchool()?"":`<select class="in" style="width:auto" data-chg="setPsel" data-k="tsS">${sch.map(s=>`<option ${s.code===code?"selected":""}>${h(s.code)}</option>`).join("")}</select>`}<select class="in" style="width:auto" data-chg="setPsel" data-k="tsC">${sc.classes.map(x=>`<option ${x.cl===cl?"selected":""}>${h(x.cl)} (${S.waiting.filter(w=>w.school===code&&w.cl===x.cl&&!["Admitted","Cancelled"].includes(w.status)).length})</option>`).join("")}</select><button class="btn s" data-act="tsPrint">🖨 Merit list</button></div></div>
@@ -5282,7 +5287,7 @@ Object.assign(EXTRA_FORMS,{ tsCfg: async () => { const id=S.tcfg?.id; if(!id) re
   await DB.apply({set:[{col:"tests",id,data:d}],upd:[],inc:[],noIdx:true}); S.tcfg={id,...d}; toast("Test details saved."); fillRegion("tsBody",true); } });
 Object.assign(EXTRA_ACT,{
   tsOffer: async el => { const w=S.waiting.find(x=>x.id===el.dataset.id); await offerOps([w]); toast(`${w.name}: seat offered.`); },
-  tsOfferTop: el => { const code=el.dataset.s, cl=el.dataset.c, n=+el.dataset.n, T=S.tcfg||{}, pass=Number(T.pass)||Math.round((Number(T.total)||100)*0.4);
+  tsOfferTop: el => { const code=el.dataset.s, cl=el.dataset.c, n=+el.dataset.n, T=S.tcfg||{}, pass=Number(T.pass)||Math.round((Number(T.total)||100)*((Number(ST().cfg?.passPct)||40)/100));
     const L=S.waiting.filter(w=>w.school===code&&w.cl===cl&&!["Admitted","Cancelled",OFFER_ST].includes(w.status)&&mk(w)!=null&&mk(w)>=pass).sort((a,b)=>mk(b)-mk(a)||(a.date||"").localeCompare(b.date||"")).slice(0,n);
     if(!L.length) return toast("Nobody has passed yet.",true); ask(`Offer seats to ${L.length} children?`,L.map(w=>`${h(w.name)} — ${h(w.marks)}`).join("<br>"),"Offer seats",async()=>{ await offerOps(L); toast(`${L.length} seats offered — see 🎫 ${OFFER_ST}.`); }); },
   tsPrint: () => { const t=$("#tsTbl"); if(!t) return toast("No list to print.",true); const c=t.cloneNode(true); c.querySelectorAll("tr").forEach(r=>r.lastElementChild?.remove()); c.querySelectorAll("input").forEach(i=>i.replaceWith(i.value));
@@ -5366,7 +5371,7 @@ document.head.insertAdjacentHTML("beforeend",`<style>
 const attId = (code,cl,sec,day) => `${code}_${cl}_${sec}_${day}`.replace(/[\/\s]+/g,"_");
 const ymLabel = ym => new Date(ym+"-15T12:00").toLocaleString("en-GB",{month:"long",year:"numeric"});
 const ymShift = (ym,n) => { const d=new Date(ym+"-15T12:00"); d.setMonth(d.getMonth()+n); return isoDay(d.getTime()).slice(0,7); };
-const attRedraw = () => { if(S.view==="attend") renderView(); else if(S.view==="students") fillRegion("attBody",true); };
+const attRedraw = () => { if(S.view==="attend"&&role()==="teacher") renderView(); else if(S.view==="attend"||S.view==="students") fillRegion("attBody",true); else if(S.view==="dash") fillRegion("dKpi",true); };
 S.attStu={};
 async function attStudents(code,cl,sec){ const k=[code,cl,sec].join("|"); if(S.attStu[k]) return S.attStu[k]; let R;
   if(role()==="teacher") R=await DB.queryW("students",[["school","==",code],["cl","==",cl],["sec","==",sec]]); else { await ensureStu(code); R=(stuOf(code)||[]).filter(r=>r.cl===cl&&r.sec===sec); }
@@ -5378,7 +5383,7 @@ async function attLoad(code,cl,sec,day){ const key=[code,cl,sec,day].join("|"); 
   S.am.loading=0; attRedraw(); }
 const attCnt = () => { const A=S.am, n=A.rows.length, a=A.rows.filter(r=>A.st[r.id]==="A").length, l=A.rows.filter(r=>A.st[r.id]==="L").length;
   return `<span style="background:#dcfce7;color:#166534">Present ${n-a-l}</span><span style="background:#fee2e2;color:#991b1b">Absent ${a}</span>${l?`<span style="background:#fef3c7;color:#92400e">Leave ${l}</span>`:""}<span class="mute">of ${n}</span>`; };
-const attMinDay = () => role()==="teacher" ? isoDay(Date.now()-7*864e5) : "2000-01-01";
+const attMinDay = () => role()==="teacher" ? isoDay(Date.now()-(Number(ST().cfg?.tchDays)||7)*864e5) : "2000-01-01";
 function attMarkHtml(){ const A=S.am; if(!A||A.loading) return `<div class="empty">Loading the class list…</div>`; if(A.err) return `<div class="empty">Could not load the class: ${h(A.err)}</div>`;
   const today=isoDay(Date.now()), sun=new Date(A.day+"T12:00").getDay()===0;
   return `<div class="pills" style="align-items:center;gap:8px;flex-wrap:wrap"><b>${h(A.code)} · Class ${h(A.cl)}-${h(A.sec)}</b><input type="date" class="in" style="width:auto" data-chg="setPsel" data-k="d" value="${A.day}" min="${attMinDay()}" max="${today}"><span class="attCnt" id="attCnt">${attCnt()}</span></div>
@@ -5405,7 +5410,7 @@ function attRegHtml(code,cl,sec,ym){ attRegLoad(code,cl,sec,ym); const X=S.ar; c
    <div class="scroll" id="attRegTbl"><table class="attG"><tr><th>#</th><th>Name</th>${Array.from({length:days},(_,i)=>`<th class="${new Date(ym+"-"+String(i+1).padStart(2,"0")+"T12:00").getDay()===0?"su":""}">${i+1}</th>`).join("")}<th>P</th><th>A</th><th>L</th><th>%</th></tr>${rows}${foot}</table></div>`; }
 /* today, by school and by section */
 async function attTodayLoad(day){ if(S.attT?.day===day&&Date.now()-S.attT.at<120e3) return; if(S.attT?.busy) return; S.attT={...(S.attT||{}),busy:1};
-  try{ const W=[["day","==",day]]; if(mySchool()&&!(isSA()||role()==="hq"||isStuViewer?.())) W.push(["school","==",mySchool()]); const D=await DB.queryW("att",W); S.attT={day,at:Date.now(),D}; }catch(e){ S.attT={day,at:Date.now(),D:[],err:e.message}; } if(S.view==="dash") fillRegion("dStatus",true); else attRedraw(); }
+  try{ const W=[["day","==",day]]; if(mySchool()&&!(isSA()||role()==="hq"||isStuViewer?.())) W.push(["school","==",mySchool()]); const D=await DB.queryW("att",W); S.attT={day,at:Date.now(),D}; }catch(e){ S.attT={day,at:Date.now(),D:[],err:e.message}; } attRedraw(); }
 const isStuViewer = () => role()==="viewer"&&me().stuView===true;
 function attSchoolTbl(day, link){ const X=S.attT; if(!X||X.day!==day) return `<p class="mute">Loading attendance…</p>`; const codes=schoolList().filter(s=>!mySchool()||s.code===mySchool()).map(s=>s.code);
   const rows=codes.map(c=>{ const D=X.D.filter(d=>d.school===c), secs=(S.schools[c]?.classes||[]).reduce((s,x)=>s+(x.secs||[]).length,0), n=D.reduce((s,d)=>s+(d.n||0),0), p=D.reduce((s,d)=>s+(d.p||0),0), a=D.reduce((s,d)=>s+(d.a||[]).length,0), l=D.reduce((s,d)=>s+(d.l||[]).length,0);
@@ -5438,7 +5443,7 @@ VIEWS.attend = { shell(){ const u=me(), p=S.params, today=isoDay(Date.now());
   return tabs+`<div class="panel"><div class="ph"><h2>📋 Attendance — Class ${h(u.tcl)}-${h(u.tsec)}</h2></div>${attMarkHtml()}</div>`; } };
 /* Dashboard: today's attendance by school (once any section has marked) */
 { const o=VIEWS.dash?.regions?.dStatus; if(o) VIEWS.dash.regions.dStatus=(...a)=>{ const x=o(...a); if(!(isSA()||["hq","clerk","principal"].includes(role())||isStuViewer())) return x; const day=isoDay(Date.now()); attTodayLoad(day);
-  return S.attT?.day===day&&S.attT.D?.length ? x+`<h3 style="margin:14px 0 6px">📋 Attendance today <button class="btn s" data-act="go" data-id="students" data-p="tab=att">Open</button></h3>${attSchoolTbl(day,true)}` : x; }; }
+  return false ? x+`<h3 style="margin:14px 0 6px">📋 Attendance today <button class="btn s" data-act="go" data-id="students" data-p="tab=att">Open</button></h3>${attSchoolTbl(day,true)}` : x; }; }
 Object.assign(EXTRA_ACT,{
   attTap: el => { const A=S.am; if(!A) return; const id=el.dataset.id, nx={undefined:"A",A:"L",L:undefined}[A.st[id]]; if(nx) A.st[id]=nx; else delete A.st[id];
     el.className="attRow "+(nx==="A"?"ab":nx==="L"?"lv":""); el.querySelector("i").textContent=nx||"P"; $("#attCnt").innerHTML=attCnt(); A.dirty=true; const dd=$("#attDirty"); if(dd) dd.textContent="Not saved yet"; },
@@ -5452,6 +5457,324 @@ Object.assign(EXTRA_ACT,{
     const rows=X.R.map((r,k)=>{ const c=Array.from({length:X.days},(_,i)=>{ const d=X.byDay[i+1]; return !d?"":(d.a||[]).includes(r.id)?"A":(d.l||[]).includes(r.id)?"L":"P"; }); return [k+1,r.admNo||"",r.name,...c,c.filter(x=>x==="P").length,c.filter(x=>x==="A").length,c.filter(x=>x==="L").length]; });
     await writeBook(`Attendance_${X.code}_${X.cl}-${X.sec}_${X.ym}.xlsx`,[[`${X.cl}-${X.sec} ${X.ym}`,[head,...rows]]]); },
 });
+
+/* =====================================================================
+   v4.43 — 📨 Messages · 👥 bulk accounts · first sign-in · 🎫 offers by section · ⚡ Go to anything · ⚙ lists & rules
+   ===================================================================== */
+const mailOfficer = () => isSA() || (role()==="hq" && me().mailAll===true);
+const MSG_CAT = ["Message","Issue / problem","Request","Suggestion","Complaint"];
+/* ---------- ⚙ lists & rules the Super Admin can change without a new version ---------- */
+const LISTS = {
+  appt:  ["Sign-up — appointments to choose from", SU_APPT],
+  wings: ["Sections / wings of a school", WINGS],
+  flags: ["🚩 Problems to tick when flagging a record", FLAG_T],
+  docs:  ["📎 Kinds of student documents", DOC_T],
+  mcat:  ["📨 Message categories", MSG_CAT],
+};
+const LIST_DEF = Object.fromEntries(Object.entries(LISTS).map(([k,[,a]])=>[k,[...a]]));
+const CFG_NUM = {
+  offerDays:["🎫 Offered — show in red after how many days",14],
+  tchDays:["📋 Class teachers may correct attendance of the last … days",7],
+  passPct:["🧪 Default pass marks (% of total) in a new test",40],
+  mailDays:["📨 Messages listed (days back; older ones open with ‘Show older’)",180],
+};
+const cfgN = k => Number(ST().cfg?.[k]) || CFG_NUM[k][1];
+function applyLists(){ const L=ST().lists||{}; for(const [k,[,a]] of Object.entries(LISTS)){ const v=Array.isArray(L[k])&&L[k].length?L[k]:LIST_DEF[k]; if(a.join("\n")!==v.join("\n")) a.splice(0,a.length,...v); } }
+{ const o=renderView; renderView=function(...a){ try{ applyLists(); }catch(e){} return o.apply(this,a); }; }
+SETUP_INFO.lists2=["📋","Drop-down lists, time limits, pass marks"]; SETUP_TABS.push(["lists2","Lists & rules"]);
+SETUP_INFO.bulk=["👥","Accounts for every teacher, section head, principal"]; SETUP_TABS.push(["bulk","Bulk accounts"]);
+SETUP.lists2 = () => `<div class="panel"><h2>📋 Lists & rules you can change</h2><p class="hint" style="margin-top:0">One item per line. Change, add, remove or re-order, then press Save — everyone sees the new lists at once. <b>Restore</b> puts the standard list back. (Other things — words, categories, classes, statuses, report layouts, Dashboard boxes — have their own tiles in Setup.)</p>
+  <form data-form="listsSave"><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">${Object.entries(LISTS).map(([k,[l,a]])=>`<div class="f"><label>${h(l)}</label><textarea class="in" rows="${Math.min(12,a.length+1)}" name="${k}">${h(a.join("\n"))}</textarea><button type="button" class="btn s" data-act="listDef" data-k="${k}" style="margin-top:4px;align-self:flex-start">Restore standard list</button></div>`).join("")}</div>
+  <h3 style="margin:14px 0 6px">Numbers</h3><div class="grid">${Object.entries(CFG_NUM).map(([k,[l,d]])=>`<div class="f"><label>${h(l)}</label><input class="in num" type="number" min="1" name="n_${k}" value="${h(ST().cfg?.[k]??"")}" placeholder="${d}"></div>`).join("")}</div>
+  <div class="row"><button class="btn p">Save lists & rules</button></div></form></div>`;
+Object.assign(EXTRA_FORMS,{ listsSave: async f => { const fd=new FormData(f), lists={}, cfg={...(ST().cfg||{})};
+  for(const k of Object.keys(LISTS)){ const v=String(fd.get(k)||"").split("\n").map(x=>x.trim()).filter(Boolean); if(v.length&&v.join("\n")!==LIST_DEF[k].join("\n")) lists[k]=[...new Set(v)]; }
+  for(const k of Object.keys(CFG_NUM)){ const v=String(fd.get("n_"+k)||"").trim(); if(v==="") delete cfg[k]; else cfg[k]=Math.max(1,Number(v)||CFG_NUM[k][1]); }
+  await saveSettings({lists,cfg},"Lists & rules saved."); audit("Lists & rules changed",Object.keys(lists).join(", ")||"standard lists"); } });
+Object.assign(EXTRA_ACT,{ listDef: el => { const t=document.querySelector(`textarea[name=${el.dataset.k}]`); if(t) t.value=LIST_DEF[el.dataset.k].join("\n"); toast("Standard list put back — press Save."); } });
+
+/* ---------- 📨 Messages: anyone writes to the Regional Directorate; SA (and DQ users he allows) read all and reply;
+   SA / allowed DQ send to all, some or one; class teachers' issues can go through their principal / section head for endorsement ---------- */
+S.msgs=[];
+Fire.mailOn = function(m,db){ const uid=me().uid; if(!uid) return; const box={};
+  const put=(k,q)=>{ box[k]=q.docs.map(d=>({id:d.id,...d.data()})); const M=new Map(); for(const L of Object.values(box)) for(const t of L) M.set(t.id,t); S.msgs=[...M.values()]; refresh(); };
+  const sub=(k,q)=>this.unsub.push(m.onSnapshot(q,s=>put(k,s),e=>console.warn("messages",k,e.code)));   // a missing rule never locks anyone out
+  sub("mine", m.query(m.collection(db,"msgs"), m.where("parts","array-contains",uid)));
+  if(mailOfficer()) sub("all", m.query(m.collection(db,"msgs"), m.where("lastMs",">=",Date.now()-cfgN("mailDays")*864e5)));
+  if(role()==="principal"&&mySchool()) sub("head", m.query(m.collection(db,"msgs"), m.where("school","==",mySchool()), m.where("viaHead","==",true))); };
+Local.mailOn = function(){};
+{ const o=Local.pull; Local.pull=function(...a){ const r=o.apply(this,a); try{ const uid=me()?.uid; S.msgs=Object.entries(this.st.msgs||{}).map(([id,v])=>({id,...v})).filter(t=>mailOfficer()||(t.parts||[]).includes(uid)||(role()==="principal"&&t.viaHead&&t.school===mySchool())); }catch(e){} return r; }; }
+const msgUnread = t => t.lastBy!==me().uid && (t.lastMs||0) > ((t.readBy||{})[me().uid]||0);
+const mailUnread = () => (S.msgs||[]).filter(msgUnread).length;
+const isIssue = t => /issue|problem|complaint/i.test(t.cat||"");
+const uName = uid => (S.users||[]).find(u=>u.uid===uid)?.name || "";
+const whoLine = t => `${h(t.fromName||"")} · ${h(ROLES[t.fromRole]||t.fromRole||"")}${t.school&&t.school!=="ALL"?" · "+h(t.school):""}${t.wing?" · "+h(t.wing):""}`;
+/* the tab, with its unread count */
+{ const e=["mail","📨 Messages",()=>!!S.user]; Object.defineProperty(e,1,{get(){ const n=S.user?mailUnread():0; return `📨 Messages${n?`<span class="badge" title="Unread">${n}</span>`:""}`; }});
+  const i=NAV.findIndex(n=>n[0]==="setup"); NAV.splice(i<0?NAV.length:i,0,e); }
+document.head.insertAdjacentHTML("beforeend",`<style>
+.mailWrap{display:grid;grid-template-columns:minmax(280px,400px) 1fr;gap:12px;align-items:start}
+.mlist{max-height:72vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
+.mit{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:#fff;padding:10px 12px;font:inherit;color:inherit;cursor:pointer}
+.mit:hover{background:#f8fafc}.mit.on{background:#eef2ff}.mit.un b.s{font-weight:800}.mit.un::before{content:"";float:right;width:9px;height:9px;border-radius:50%;background:#2563eb;margin-top:5px}
+.mit b.s{display:block;font-weight:600}.mit small{display:block;color:var(--mute)}
+.mthread{border:1px solid var(--line);border-radius:12px;background:#fff;padding:12px}
+.mpost{border-radius:12px;padding:8px 12px;margin:8px 0;background:#f1f5f9;max-width:92%}.mpost.me{background:#dbeafe;margin-left:auto}.mpost.en{background:#dcfce7;border:1px solid #86efac}.mpost.sys{background:#fef9c3}
+.mpost .mh{font-size:12px;color:var(--mute);margin-bottom:2px}.mpost .mb{white-space:pre-wrap;word-break:break-word}
+.rcpt{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 8px}.rcpt label{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:14px}
+@media(max-width:820px){.mailWrap{grid-template-columns:1fr}.mailWrap.open .mlistcol{display:none}.mailWrap:not(.open) .mthreadcol{display:none}}
+</style>`);
+VIEWS.mail = {
+  shell:()=>`<div class="panel"><div class="ph"><h2>📨 Messages</h2><div class="pills">${mailOfficer()?`<button class="btn s p" data-act="mailNewBc">✉ Send to users…</button>`:""}${mailOfficer()?"":`<button class="btn s p" data-act="mailNew">✉ Write to the Regional Directorate</button>`}</div></div><div id="mailBody"></div></div>`,
+  regions:{ mailBody(){ const p=S.params, uid=me().uid, f=p.mf||"all", q=norm(p.mq||"");
+    let L=[...(S.msgs||[])].filter(t=>f==="unread"?msgUnread(t):f==="issues"?isIssue(t)&&t.status!=="addressed":f==="sent"?t.from===uid:f==="bc"?t.bc:f==="done"?t.status==="addressed":true)
+      .filter(t=>(!p.mS||t.school===p.mS)&&(!q||norm([t.subj,t.fromName,t.school,t.cat,t.stu?.name,...(t.posts||[]).map(x=>x.text)].join(" ")).includes(q))).sort((a,b)=>(b.lastMs||0)-(a.lastMs||0));
+    const T=(S.msgs||[]).find(t=>t.id===p.mt), cnt=k=>(S.msgs||[]).filter(k).length;
+    const pill=(k,l,n)=>`<button class="pill ${f===k?"on":""}" data-act="setP" data-p="mf=${k}&mt=">${l}${n?` (${n})`:""}</button>`;
+    const list=`<div class="pills" style="flex-wrap:wrap;gap:4px;margin-bottom:6px">${pill("all","All")}${pill("unread","Unread",mailUnread())}${pill("issues","Open issues",cnt(t=>isIssue(t)&&t.status!=="addressed"))}${pill("done","Addressed")}${pill("sent","Sent by me")}${mailOfficer()?pill("bc","Sent to users"):""}</div>
+      <div class="pills" style="gap:4px;margin-bottom:6px">${mailOfficer()?`<select class="in" style="width:auto" data-chg="setPsel" data-k="mS"><option value="">All schools</option>${schoolList(true).map(s=>`<option ${p.mS===s.code?"selected":""}>${h(s.code)}</option>`).join("")}</select>`:""}<input class="in" style="flex:1;min-width:140px" placeholder="🔎 Search messages" value="${h(p.mq||"")}" data-chg="setPsel" data-k="mq"></div>
+      <div class="mlist">${L.length?L.slice(0,400).map(t=>{ const lp=(t.posts||[]).at(-1)||{}; return `<button class="mit ${t.id===p.mt?"on":""} ${msgUnread(t)?"un":""}" data-act="setP" data-p="mt=${h(t.id)}"><b class="s">${h(t.subj||"(no subject)")}</b>
+        <small>${t.bc&&t.from!==uid&&!mailOfficer()?"From the Regional Directorate":t.bc?`To ${h((t.parts||[]).length===1?uName(t.parts[0])||"1 person":(t.parts||[]).length+" people")}`:whoLine(t)}</small>
+        <small><span class="tag" style="background:${isIssue(t)?"#fee2e2":"#e0e7ff"}">${h(t.cat||"Message")}</span>${t.status==="addressed"?` <span class="tag t-ok">Addressed</span>`:""}${t.viaHead?` <span class="tag" style="background:#dcfce7">via head${t.endorsed?" ✓":""}</span>`:""} ${h(fmtDT(t.lastMs))}</small>
+        <small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${h(lp.byName||"")}: ${h(String(lp.text||"").slice(0,90))}</small></button>`; }).join(""):`<p class="mute" style="padding:12px">No messages here.</p>`}</div>
+      ${mailOfficer()?`<p class="mini mute">Listed: the last ${cfgN("mailDays")} days. <a href="#" data-act="mailOlder">Show older</a></p>`:""}`;
+    if(T&&msgUnread(T)) setTimeout(()=>mailRead(T),400);
+    return `<div class="mailWrap ${T?"open":""}"><div class="mlistcol">${list}</div><div class="mthreadcol">${T?threadHtml(T):`<div class="mthread"><p class="mute">Choose a message on the left${mailOfficer()?", or press ✉ Send to users to write to everyone, a school, a section, a role or chosen people":", or press ✉ Write to the Regional Directorate"}.</p></div>`}</div></div>`; } }
+};
+function threadHtml(t){ const uid=me().uid, mayReply=mailOfficer()||(t.parts||[]).includes(uid)||(role()==="principal"&&t.viaHead&&t.school===mySchool()), head=role()==="principal"&&t.viaHead&&t.school===mySchool();
+  const to=t.bc?((t.parts||[]).map(x=>uName(x)).filter(Boolean).slice(0,30).join(", ")+((t.parts||[]).length>30?` … +${t.parts.length-30}`:"")):"Regional Directorate (SA & DQ office)";
+  return `<div class="mthread"><div class="ph" style="margin-bottom:4px"><h3 style="margin:0">${h(t.subj||"(no subject)")}</h3><div class="pills"><button class="btn s" data-act="setP" data-p="mt=">← All messages</button></div></div>
+   <p class="mini" style="margin:0 0 6px"><span class="tag" style="background:${isIssue(t)?"#fee2e2":"#e0e7ff"}">${h(t.cat||"Message")}</span> ${t.status==="addressed"?`<span class="tag t-ok">Addressed${t.addrBy?" by "+h(t.addrBy):""}</span>`:isIssue(t)?`<span class="tag t-out">Open</span>`:""}
+    · From <b>${t.bc?"Regional Directorate":""}${t.bc?"":whoLine(t)}</b> · To <b>${h(to||"—")}</b>${t.stu?` · About <a href="#" data-act="${canSeeStudents()?"openStu":"none"}" data-id="${h(t.stu.id)}">${h(t.stu.name)}</a> (${h(t.stu.school)} ${h(t.stu.cl)}-${h(t.stu.sec)}${t.stu.admNo?", Adm "+h(t.stu.admNo):""})`:""}</p>
+   ${(t.posts||[]).map(x=>`<div class="mpost ${x.kind==="endorse"?"en":x.kind==="sys"?"sys":x.by===uid?"me":""}"><div class="mh">${x.kind==="endorse"?"✅ Endorsed — ":""}<b>${h(x.byName||"")}</b> · ${h(ROLES[x.byRole]||x.byRole||"")} · ${h(fmtDT(x.atMs))}</div><div class="mb">${h(x.text||"")}</div></div>`).join("")}
+   ${mayReply?`<div class="f" style="margin-top:8px"><textarea class="in" id="mReply" rows="3" placeholder="${head&&!t.endorsed?"Your remarks — then press ✅ Endorse, or just Reply":"Write a reply…"}"></textarea></div>
+    <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:6px"><button class="btn p" data-act="mailReply" data-id="${h(t.id)}">Send reply</button>
+     ${head?`<button class="btn g" data-act="mailEndorse" data-id="${h(t.id)}">✅ Endorse with my remarks</button>`:""}
+     ${mailOfficer()&&isIssue(t)?(t.status==="addressed"?`<button class="btn" data-act="mailStatus" data-id="${h(t.id)}" data-s="open">Reopen</button>`:`<button class="btn g" data-act="mailStatus" data-id="${h(t.id)}" data-s="addressed">✓ Mark addressed</button>`):""}
+     ${mailOfficer()&&t.stu&&canFlag()?`<button class="btn" data-act="mailFlag" data-id="${h(t.id)}">🚩 Put a flag on the record</button>`:""}</div>`:""}</div>`; }
+async function mailRead(t){ if(!msgUnread(t)) return; const rb={...(t.readBy||{}),[me().uid]:Date.now()}; t.readBy=rb; try{ await DB.apply({set:[],inc:[],upd:[{col:"msgs",id:t.id,data:{readBy:rb}}],noIdx:true},true); }catch(e){} }
+const post = (text,kind) => ({id:newId(),by:me().uid,byName:me().name||"",byRole:role(),text,atMs:Date.now(),kind:kind||"msg"});
+function mailNewDlg(pre){ pre=pre||{}; const tch=role()==="teacher", via=["teacher","clerk"].includes(role());
+  const kids=tch?(S.attStu?.[[me().school,me().tcl,me().tsec].join("|")]||S.am?.rows||[]).filter(r=>r.status==="On roll"):[];
+  modal(`<h3>✉ Write to the Regional Directorate</h3><p class="hint" style="margin-top:0">The Regional Director${mailOfficer()?"":" and the DQ office"} will read it and reply here; you see the replies under 📨 Messages.</p>
+   <div class="grid"><div class="f"><label for="mCat">Kind</label><select id="mCat">${MSG_CAT.map(c=>`<option ${c===(pre.cat||"")?"selected":""}>${h(c)}</option>`).join("")}</select></div>
+    <div class="f" style="grid-column:span 2"><label for="mSubj">Subject</label><input id="mSubj" value="${h(pre.subj||"")}" placeholder="In a few words"></div>
+    ${tch&&kids.length?`<div class="f" style="grid-column:1/-1"><label for="mStu">About a child of my class (optional)</label><select id="mStu"><option value="">—</option>${kids.map(r=>`<option value="${h(r.id)}" ${pre.stu===r.id?"selected":""}>${h(r.name)} · ${h(r.admNo||"")}</option>`).join("")}</select></div>`:""}
+    ${!tch&&canSeeStudents()?`<div class="f" style="grid-column:1/-1"><label for="mAdm">About a student (optional) — Adm No${mySchool()?"":" and school, e.g. 11310 JM"}</label><input id="mAdm" value="${h(pre.adm||"")}"></div>`:""}
+    <div class="f" style="grid-column:1/-1"><label for="mText">Message</label><textarea id="mText" rows="6" class="in" placeholder="Write the details…"></textarea></div>
+    ${via?`<label class="ck" style="grid-column:1/-1"><input type="checkbox" id="mVia" ${pre.via!==false&&(tch||/issue/i.test(pre.cat||""))?"checked":""}> Send through my Principal / Section Head too — they can read it and add their remarks (endorse)</label>`:""}</div>
+   <div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" data-act="mailSend">Send</button></div>`); }
+function findStuByAdmTxt(s){ const [a,sc]=String(s||"").trim().split(/\s+/); if(!a) return null; return idxAll().find(r=>String(r.admNo)===a&&(!sc||norm(r.school)===norm(sc))&&(!mySchool()||r.school===mySchool()))||null; }
+/* SA / allowed DQ: to everyone, a school, a section, a role, or chosen people */
+function bcDlg(){ S.bc={sel:new Set()}; modal(`<h3>✉ Send a message to users</h3><div id="bcBody">${bcBody()}</div>`); }
+function bcList(){ const F=S.bc.f||{}, q=norm(F.q||""); return (S.users||[]).filter(u=>u.uid!==me().uid&&u.active!==false&&!u.replacedBy&&(!F.r||u.role===F.r)&&(!F.s||u.school===F.s)&&(!F.w||wingOfUser(u)===F.w)&&(!q||norm([u.name,u.email,u.tcl&&u.tcl+"-"+u.tsec,u.appt].join(" ")).includes(q)))
+  .sort((a,b)=>(a.school+wingOfUser(a)+a.role+(a.tcl||"")+(a.tsec||"")+a.name).localeCompare(b.school+wingOfUser(b)+b.role+(b.tcl||"")+(b.tsec||"")+b.name)); }
+function bcBody(){ const F=S.bc.f||{}, L=bcList(), sel=S.bc.sel, s=(k,o)=>`<select class="in" style="width:auto" data-bcf="${k}">${o.map(([v,l])=>`<option value="${h(v)}" ${String(F[k]||"")===v?"selected":""}>${h(l)}</option>`).join("")}</select>`;
+  return `<div class="pills" style="flex-wrap:wrap;gap:6px">${s("r",[["","All roles"],...Object.entries(ROLES).filter(([k])=>k!=="superadmin").map(([k,v])=>[k,v])])}${s("s",[["","All schools"],["ALL","APEI Sectt"],...schoolList(true).map(x=>[x.code,x.code])])}${s("w",[["","All sections"],...WINGS.map(w=>[w,w])])}<input class="in" style="width:170px" data-bcf="q" placeholder="🔎 name, class…" value="${h(F.q||"")}"></div>
+   <div class="pills" style="margin:6px 0;gap:6px;align-items:center"><button class="btn s" data-act="bcAll">Tick all ${L.length} shown</button><button class="btn s" data-act="bcNone">Untick all</button><b>${sel.size} chosen</b></div>
+   <div class="rcpt">${L.map(u=>`<label><input type="checkbox" data-bcu="${h(u.uid)}" ${sel.has(u.uid)?"checked":""}> <b>${h(u.name)}</b> <span class="mini mute">${h(ROLES[u.role]||u.role)}${u.school!=="ALL"?" · "+h(u.school):""}${wingOfUser(u)?" · "+h(wingOfUser(u)):""}${u.tcl?" · "+h(u.tcl)+"-"+h(u.tsec||""):""}</span></label>`).join("")||`<p class="mute">Nobody matches.</p>`}</div>
+   <div class="grid" style="margin-top:8px"><div class="f"><label>Kind</label><select id="bcCat">${MSG_CAT.map(c=>`<option>${h(c)}</option>`).join("")}</select></div><div class="f" style="grid-column:span 2"><label>Subject</label><input id="bcSubj" value="${h(S.bc.subj||"")}"></div>
+    <div class="f" style="grid-column:1/-1"><label>Message</label><textarea id="bcText" class="in" rows="5">${h(S.bc.text||"")}</textarea></div>
+    <div class="f" style="grid-column:1/-1"><label>Replies</label><select id="bcMode"><option value="each">Each person gets his own conversation — replies are private (recommended)</option><option value="group">One group conversation — everyone sees all replies</option></select></div></div>
+   <div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" data-act="bcSend">Send to ${sel.size} ${sel.size===1?"person":"people"}</button></div>`; }
+const bcRedraw = () => { S.bc.subj=$("#bcSubj")?.value||S.bc.subj; S.bc.text=$("#bcText")?.value||S.bc.text; const b=$("#bcBody"); if(b) b.innerHTML=bcBody(); };
+document.addEventListener("change",e=>{ const t=e.target; if(t.dataset?.bcf!==undefined&&S.bc){ (S.bc.f ||= {})[t.dataset.bcf]=t.value; bcRedraw(); } if(t.dataset?.bcu&&S.bc){ t.checked?S.bc.sel.add(t.dataset.bcu):S.bc.sel.delete(t.dataset.bcu); const b=document.querySelector("[data-act=bcSend]"); if(b) b.textContent=`Send to ${S.bc.sel.size} ${S.bc.sel.size===1?"person":"people"}`; } });
+Object.assign(EXTRA_ACT,{
+  mailNew: () => mailNewDlg(), mailNewBc: () => bcDlg(),
+  bcAll: () => { for(const u of bcList()) S.bc.sel.add(u.uid); bcRedraw(); }, bcNone: () => { S.bc.sel.clear(); bcRedraw(); },
+  mailSend: async el => { const subj=($("#mSubj")?.value||"").trim(), text=($("#mText")?.value||"").trim(), cat=$("#mCat")?.value||"Message"; if(!text) return toast("Write the message first.",true);
+    let stu=null; const sid=$("#mStu")?.value; if(sid){ const r=(S.am?.rows||[]).find(x=>x.id===sid)||Object.values(S.attStu||{}).flat().find(x=>x.id===sid); if(r) stu={id:r.id,name:r.name,school:r.school,cl:r.cl,sec:r.sec,admNo:r.admNo||""}; }
+    if($("#mAdm")?.value){ const r=findStuByAdmTxt($("#mAdm").value); if(!r) return toast("No student with that Adm No"+(mySchool()?"":" — add the school, e.g. 11310 JM")+".",true); stu={id:r.id,name:r.name,school:r.school,cl:r.cl,sec:r.sec,admNo:r.admNo||""}; }
+    const uid=me().uid, now=Date.now(), d={subj:subj||cat,cat,from:uid,fromName:me().name||"",fromRole:role(),school:me().school||"ALL",wing:wingOfUser(me())||"",parts:[uid],to:"rd",viaHead:!!$("#mVia")?.checked,stu,status:"open",posts:[post(text)],lastMs:now,lastBy:uid,readBy:{[uid]:now},atMs:now};
+    el.disabled=true; try{ const id=newId(); await DB.apply({set:[{col:"msgs",id,data:d}],upd:[],inc:[],noIdx:true}); closeModal(); toast("Sent — the reply will appear under 📨 Messages."); go("mail",{mt:id}); }catch(e){ el.disabled=false; toast("Not sent — "+e.message,true); } },
+  bcSend: async el => { const ids=[...S.bc.sel], subj=($("#bcSubj")?.value||"").trim(), text=($("#bcText")?.value||"").trim(), cat=$("#bcCat").value, mode=$("#bcMode").value; if(!ids.length) return toast("Tick at least one person.",true); if(!text) return toast("Write the message.",true);
+    const uid=me().uid, now=Date.now(), base={subj:subj||cat,cat,from:uid,fromName:me().name||"",fromRole:role(),school:"ALL",bc:true,to:"users",viaHead:false,stu:null,status:"open",posts:[post(text)],lastMs:now,lastBy:uid,readBy:{[uid]:now},atMs:now};
+    const set=mode==="group"?[{col:"msgs",id:newId(),data:{...base,parts:ids}}]:ids.map(x=>({col:"msgs",id:newId(),data:{...base,parts:[x]}}));
+    el.disabled=true; try{ await DB.apply({set,upd:[],inc:[],noIdx:true}); }catch(e){ el.disabled=false; return toast("Not sent — "+e.message,true); }
+    audit("Message sent to users",`${ids.length} people: ${subj||cat}`); S.bc=null; closeModal(); toast(`Sent to ${ids.length} ${ids.length===1?"person":"people"}.`); },
+  mailReply: async el => mailPost(el.dataset.id,"msg"), mailEndorse: async el => mailPost(el.dataset.id,"endorse"),
+  mailStatus: async el => { const t=S.msgs.find(x=>x.id===el.dataset.id); if(!t) return; const s=el.dataset.s, now=Date.now(), P=[...(t.posts||[]),post(s==="addressed"?"Marked as addressed.":"Reopened.","sys")];
+    await DB.apply({set:[],inc:[],upd:[{col:"msgs",id:t.id,data:{status:s,addrBy:s==="addressed"?me().name||"":DEL,posts:P,lastMs:now,lastBy:me().uid}}],noIdx:true}); toast(s==="addressed"?"Marked as addressed.":"Reopened."); },
+  mailFlag: el => { const t=S.msgs.find(x=>x.id===el.dataset.id); if(t?.stu) flagDlg([t.stu.id]); },
+  mailOlder: async () => { if(DEMO) return; try{ const R=await DB.queryW("msgs",[["lastMs","<",Date.now()-cfgN("mailDays")*864e5]]); const M=new Map(S.msgs.map(t=>[t.id,t])); for(const t of R) M.set(t.id,t); S.msgs=[...M.values()]; toast(`${R.length} older messages added.`); refresh(); }catch(e){ toast(e.message,true); } },
+});
+async function mailPost(id, kind){ const t=S.msgs.find(x=>x.id===id); const text=($("#mReply")?.value||"").trim(); if(!t) return; if(!text&&kind!=="endorse") return toast("Write the reply first.",true);
+  const now=Date.now(), P=[...(t.posts||[]),post(text||"Endorsed.",kind)], rb={...(t.readBy||{}),[me().uid]:now};
+  try{ await DB.apply({set:[],inc:[],upd:[{col:"msgs",id,data:{posts:P,lastMs:now,lastBy:me().uid,readBy:rb,...(kind==="endorse"?{endorsed:true}:{})}}],noIdx:true}); }catch(e){ return toast("Not sent — "+e.message,true); }
+  toast(kind==="endorse"?"Endorsed — the Regional Directorate sees your remarks.":"Reply sent."); fillRegion("mailBody",true); }
+/* bell: unread messages; teachers: 🚩 report a problem from the attendance page */
+{ const N=notes; notes=function(){ const out=N(); const n=mailUnread(); if(n) out.unshift({id:"mail_"+(S.msgs||[]).filter(msgUnread).map(t=>t.lastMs).sort().at(-1), urgent:true, html:`📨 <b>${n} unread message${n>1?"s":""}</b>`, go:"mail", gop:"mf=unread"}); return out; }; }
+{ const o=VIEWS.attend.shell; VIEWS.attend.shell=(...a)=>o(...a)+`<div class="panel"><div class="ph"><h2>🚩 Something wrong?</h2></div><p class="hint" style="margin-top:0">A child's name, father's name, date of birth or anything else wrong in the record, or any other problem: report it. Your Principal / Section Head can endorse it and the Regional Directorate replies under 📨 Messages.</p><div class="row" style="justify-content:flex-start"><button class="btn" data-act="tchIssue">🚩 Report a problem</button> <button class="btn" data-act="go" data-id="mail">📨 My messages${mailUnread()?` (${mailUnread()} new)`:""}</button></div></div>`; }
+Object.assign(EXTRA_ACT,{ tchIssue: () => mailNewDlg({cat:MSG_CAT.find(c=>/issue/i.test(c))||MSG_CAT[1]||"Issue / problem"}) });
+/* a student record: write to the Regional Directorate about this student (principals, section heads, clerks) */
+setTimeout(()=>{ const o=flagBox; flagBox=function(r){ const x=o(r); if(!r?.id||mailOfficer()) return x; return x+`<div style="margin:-4px 0 8px"><button class="btn s" data-act="mailAbout" data-id="${h(r.id)}">✉ Write to the Regional Directorate about this student</button></div>`; }; },0);
+Object.assign(EXTRA_ACT,{ mailAbout: el => { const r=idxFind(el.dataset.id); mailNewDlg({cat:MSG_CAT.find(c=>/issue/i.test(c))||MSG_CAT[0],subj:r?`About ${r.name}`:"",adm:r?`${r.admNo} ${r.school}`:""}); } });
+
+/* ---------- 👥 bulk accounts: a login for every class teacher, every section head and every principal ---------- */
+const loginOf = s => String(s).toLowerCase().replace(/\(([^)]*)\)/g,"-$1").replace(/[^a-z0-9.]+/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"").replace(/-\./g,".").replace(/\.-/g,".");
+const wingShort = w => ({"Pre-school":"pre","Junior":"junior","Middle":"middle","Senior":"senior","Whole school / office":"office"})[w] || loginOf(w);
+const pwGen = () => { const a="abcdefghjkmnpqrstuvwxyz", d="23456789"; let s=""; for(let i=0;i<4;i++) s+=a[Math.floor(Math.random()*a.length)]; s=s[0].toUpperCase()+s.slice(1); for(let i=0;i<4;i++) s+=d[Math.floor(Math.random()*d.length)]; return s; };
+function bulkPlan(){ const B=S.bulk||{}, codes=B.codes||schoolList(true).map(s=>s.code), out=[], have=new Set((S.users||[]).map(u=>String(u.email||"").toLowerCase()));
+  const exists=(login,f)=>have.has(asEmail(login).toLowerCase())||(S.users||[]).some(f);
+  for(const code of codes){ const sc=S.schools[code]; if(!sc) continue; const c0=loginOf(code);
+    if(B.pr!==false){ const login=`${c0}.principal`; out.push({login,name:`Principal ${code}`,role:"principal",school:code,wing:"Whole school / office",appt:"Principal",have:exists(login,u=>u.role==="principal"&&u.school===code&&/principal/i.test(u.appt||"")&&!u.replacedBy)}); }
+    if(B.sh!==false) for(const w of [...new Set(sc.classes.map(c=>wingOfCl(code,c.cl)).filter(Boolean))].sort((a,b)=>WINGS.indexOf(a)-WINGS.indexOf(b))){ const login=`${c0}.head.${wingShort(w)}`; out.push({login,name:`Section Head ${code} ${w}`,role:"principal",school:code,wing:w,appt:"Section Head",have:exists(login,u=>u.role==="principal"&&u.school===code&&wingOfUser(u)===w&&/head/i.test(u.appt||"")&&!u.replacedBy)}); }
+    if(B.tc!==false) for(const c of sc.classes) for(const x of c.secs||[]){ const login=`${c0}.${loginOf(c.cl)}-${loginOf(x.s)}`; out.push({login,name:`Class Teacher ${code} ${c.cl}-${x.s}`,role:"teacher",school:code,wing:wingOfCl(code,c.cl)||"",appt:"Class Teacher",tcl:c.cl,tsec:x.s,have:exists(login,u=>u.role==="teacher"&&u.school===code&&u.tcl===c.cl&&u.tsec===x.s&&!u.replacedBy)}); } }
+  return out; }
+SETUP.bulk = () => { const B=S.bulk ||= {}, P=bulkPlan(), todo=P.filter(x=>!x.have), sch=schoolList(true), codes=B.codes||sch.map(s=>s.code);
+  const pend=(S.users||[]).filter(u=>u.mustSetup&&u.initPw);
+  return `<div class="panel"><h2>👥 Bulk accounts — class teachers, section heads, principals</h2>
+   <p class="hint" style="margin-top:0">The portal makes a login for every section's class teacher, every section head (Pre-school, Junior, Middle, Senior — as found in each school's classes) and every principal, with a password for each. Print the <b>login slips</b> and hand them out. At the first sign-in each person <b>must</b> give his name, mobile number and CNIC and choose his own password; he may also move the login to his own Gmail. Accounts already made are skipped, so you can run this again after adding sections.</p>
+   <div class="pills" style="flex-wrap:wrap;gap:6px">${sch.map(s=>`<label class="pill" style="cursor:pointer"><input type="checkbox" data-bk="sch" value="${h(s.code)}" ${codes.includes(s.code)?"checked":""}> ${h(s.code)}</label>`).join("")}</div>
+   <div class="pills" style="flex-wrap:wrap;gap:6px;margin-top:6px"><label class="pill"><input type="checkbox" data-bk="tc" ${B.tc!==false?"checked":""}> Class teacher of every section</label><label class="pill"><input type="checkbox" data-bk="sh" ${B.sh!==false?"checked":""}> Section heads</label><label class="pill"><input type="checkbox" data-bk="pr" ${B.pr!==false?"checked":""}> Principals</label></div>
+   <div class="grid" style="margin-top:8px"><div class="f"><label>First password</label><select data-bk="pwm"><option value="each" ${B.pwm!=="same"?"selected":""}>A different password for each (safer)</option><option value="same" ${B.pwm==="same"?"selected":""}>The same password for all</option></select></div>${B.pwm==="same"?`<div class="f"><label>Password for all (8+)</label><input data-bk="pw" value="${h(B.pw||"")}" minlength="8"></div>`:""}</div>
+   <p><b>${todo.length}</b> account${todo.length===1?"":"s"} to make · ${P.length-todo.length} already there. Logins look like <code>${h(todo[0]?.login||"jm.iii-a")}</code> (the full login is <code>${h(asEmail(todo[0]?.login||"jm.iii-a"))}</code>).</p>
+   ${S.bulkRun?`<p class="note">${h(S.bulkRun)}</p>`:""}
+   <div class="row" style="justify-content:flex-start;gap:6px;flex-wrap:wrap"><button class="btn p" data-act="bulkGo" ${todo.length&&!S.bulkBusy2?"":"disabled"}>Make ${todo.length} accounts</button><button class="btn" data-act="bulkSlips" ${pend.length?"":"disabled"}>🖨 Login slips (${pend.length} not yet signed in)</button><button class="btn" data-act="bulkXl" ${pend.length?"":"disabled"}>Excel list</button></div>
+   <p class="mini mute">Firebase lets one computer make about 100 new logins an hour; if it stops, press the button again later — it continues where it stopped. A slip disappears from the list once that person has signed in and chosen his own password.</p>
+   ${todo.length?`<details style="margin-top:8px"><summary>See the ${todo.length} accounts to be made</summary><div class="scroll"><table><tr><th>Login</th><th>Shown as</th><th>Role</th><th>School</th><th>Section</th><th>Class</th></tr>${todo.slice(0,600).map(x=>`<tr><td><code>${h(x.login)}</code></td><td>${h(x.name)}</td><td>${h(ROLES[x.role])}${x.appt==="Section Head"?" (head)":""}</td><td>${h(x.school)}</td><td>${h(x.wing)}</td><td>${h(x.tcl?x.tcl+"-"+x.tsec:"")}</td></tr>`).join("")}</table></div></details>`:""}</div>`; };
+document.addEventListener("change",e=>{ const t=e.target, k=t.dataset?.bk; if(!k) return; const B=S.bulk ||= {};
+  if(k==="sch"){ B.codes=[...document.querySelectorAll("[data-bk=sch]:checked")].map(x=>x.value); } else if(t.type==="checkbox") B[k]=t.checked; else B[k]=t.value; if(k!=="pw") fillRegion("stBody",true); });
+Object.assign(EXTRA_ACT,{
+  bulkGo: async () => { const B=S.bulk||{}, todo=bulkPlan().filter(x=>!x.have); if(!todo.length) return; if(B.pwm==="same"&&String(B.pw||"").length<8) return toast("Type the common password (8 or more characters).",true);
+    ask(`Make ${todo.length} accounts?`,`Each gets a login and a first password${B.pwm==="same"?" (the same for all)":""}. They must complete their details at the first sign-in.`,"Make accounts",async()=>{ S.bulkBusy2=true; let ok=0, skip=0, err="";
+      for(const [i,x] of todo.entries()){ S.bulkRun=`Making ${i+1} of ${todo.length}: ${x.login}…`; fillRegion("stBody",true);
+        const pw=B.pwm==="same"?B.pw:pwGen(); try{ await DB.createUser({name:x.name,email:x.login,password:pw,role:x.role,school:x.school,extra:{wing:x.wing,appt:x.appt,...(x.tcl?{tcl:x.tcl,tsec:x.tsec}:{}),mustSetup:true,bulk:true,initPw:pw,login:x.login,createdMs:Date.now(),approvedBy:me().name||""}}); ok++; }
+        catch(e){ const c=e.code||""; if(c==="auth/email-already-in-use"){ skip++; continue; } err=c==="auth/too-many-requests"?"Firebase has paused new logins from this computer for a while (about 100 an hour). Press the button again later — it continues where it stopped.":(c||e.message); break; } }
+      S.bulkBusy2=false; S.bulkRun=`${ok} account${ok===1?"":"s"} made${skip?`, ${skip} already had a login`:""}.${err?" Stopped: "+err:" Now print the login slips."}`; audit("Bulk accounts made",S.bulkRun); refresh(); fillRegion("stBody",true); }); },
+  bulkSlips: () => { const L=(S.users||[]).filter(u=>u.mustSetup&&u.initPw).sort((a,b)=>(a.school+(a.role==="teacher"?"2":"1")+(a.tcl||"")+(a.tsec||"")).localeCompare(b.school+(b.role==="teacher"?"2":"1")+(b.tcl||"")+(b.tsec||""),undefined,{numeric:true}));
+    const url=location.href.split("#")[0].replace(/index\.html$/,"");
+    printHtml(`<div class="paper"><div style="display:grid;grid-template-columns:1fr 1fr;gap:0">${L.map(u=>`<div style="border:1px dashed #555;padding:10px 12px;page-break-inside:avoid;font-size:12px;min-height:150px"><b style="font-size:13px">${h(ST().appTitle||"APEIs Strength Portal")}</b><br>${h(u.name)}<br><span style="color:#555">${h(u.school)}${u.wing?" · "+h(u.wing):""}</span>
+      <table style="margin:6px 0;font-size:13px"><tr><td>Website</td><td><b>${h(url)}</b></td></tr><tr><td>Login</td><td><b>${h(u.login||u.email)}</b></td></tr><tr><td>Password</td><td><b style="font-family:monospace;font-size:15px">${h(u.initPw)}</b></td></tr></table>
+      <span style="font-size:11px">At the first sign-in give your name, mobile and CNIC, and choose your own password. You may also use your own Gmail as the login.</span></div>`).join("")}</div></div>`,{paper:"A4",orientation:"portrait"}); audit("Login slips printed",`${L.length} slips`); },
+  bulkXl: async () => { const L=(S.users||[]).filter(u=>u.mustSetup&&u.initPw); await writeBook(`Login_slips_${isoDay(Date.now())}.xlsx`,[["Logins",[["School","Section","Class","Role","Shown as","Login","First password"],...L.map(u=>[u.school,wingOfUser(u),u.tcl?u.tcl+"-"+(u.tsec||""):"",ROLES[u.role],u.name,u.login||u.email,u.initPw])]]]); },
+});
+/* ---------- first sign-in: name, mobile, CNIC, own password (and optionally own Gmail) ---------- */
+function firstSetupHtml(){ const u=me(); return `<div class="login"><div class="panel"><h2 style="font-size:20px;margin-bottom:4px">Welcome — complete your account</h2>
+   <p class="hint" style="margin-top:0">${h(ROLES[u.role]||"")}${u.school&&u.school!=="ALL"?" · "+h(u.school):""}${u.tcl?" · class "+h(u.tcl)+"-"+h(u.tsec||""):""}${!u.tcl&&wingOfUser(u)?" · "+h(wingOfUser(u)):""}. Give your details and choose your own password. This is asked only once.</p>
+   <form data-form="firstSetup" class="grid" style="grid-template-columns:1fr 1fr" autocomplete="off">
+    <div class="f" style="grid-column:1/-1"><label for="fsName">Your full name with rank / title</label><input id="fsName" required value="${u.bulk?"":h(u.name||"")}" placeholder="e.g. Mrs Ayesha Khan"></div>
+    <div class="f"><label for="fsMob">Mobile number</label><input id="fsMob" required value="${h(u.mobile||"")}" placeholder="0300-1234567"></div>
+    <div class="f"><label for="fsCnic">CNIC</label><input id="fsCnic" required value="${h(u.cnic||"")}" placeholder="12345-1234567-1"></div>
+    ${S._pw?"":`<div class="f" style="grid-column:1/-1"><label for="fsOld">Password on your slip</label><input id="fsOld" type="password" required autocomplete="current-password"></div>`}
+    <div class="f"><label for="fsPw">New password (8+)</label><input id="fsPw" type="password" required minlength="8" autocomplete="new-password"></div>
+    <div class="f"><label for="fsPw2">New password again</label><input id="fsPw2" type="password" required minlength="8" autocomplete="new-password"></div>
+    <div class="f" style="grid-column:1/-1"><label for="fsMail">Use my own Gmail / email as my login (optional)</label><input id="fsMail" type="email" placeholder="yourname@gmail.com"><span class="mini mute">You get a link at that address; after you open it, sign in with that email. Until then your present login keeps working. With your own email you can also reset a forgotten password yourself.</span></div>
+    <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-act="signOut">Sign out</button><button class="btn p">Save and continue</button></div></form></div></div>`; }
+{ const o=boot; boot=function(...a){ if(S.ready&&S.user&&!S.user.pending&&!S.user.inactive&&S.user.mustSetup&&!S.user.lockedOut){ applyTheme?.(); $("#app").innerHTML=firstSetupHtml(); return; } return o.apply(this,a); }; }
+const CNIC_RX=/^\d{5}-\d{7}-\d$/;
+async function saveMyDetails(d){ const uid=me().uid; await DB.apply({set:[],inc:[],upd:[{col:"users",id:uid,data:d}],noIdx:true}); S.user={...S.user,...Object.fromEntries(Object.entries(d).filter(([,v])=>v!==DEL))}; for(const k of Object.keys(d)) if(d[k]===DEL) delete S.user[k]; }
+async function emailChange(mail){ if(!mail) return ""; if(DEMO) return " (Demo: the login is not changed.)"; const m=Fire.m, u=Fire.auth.currentUser;
+  await m.verifyBeforeUpdateEmail(u, mail); return ` A link has gone to ${mail} — open it, then sign in with that email.`; }
+Object.assign(EXTRA_FORMS,{ firstSetup: async () => { const v=id=>($("#"+id)?.value||"").trim(), name=v("fsName"), mob=v("fsMob"), cnic=v("fsCnic"), pw=$("#fsPw").value, pw2=$("#fsPw2").value, old=S._pw||$("#fsOld")?.value||"", mail=v("fsMail");
+  if(name.length<3) return toast("Write your full name.",true); if(phonesBad(mob).length) return toast("Write the mobile number like 0300-1234567.",true); if(!CNIC_RX.test(cnic)) return toast("Write the CNIC like 12345-1234567-1.",true);
+  if(pw.length<8) return toast("The new password needs 8 or more characters.",true); if(pw!==pw2) return toast("The two new passwords do not match.",true); if(pw===old) return toast("Choose a password different from the one on your slip.",true);
+  try{ if(!DEMO) await DB.changePw(old,pw); }catch(e){ return toast(e.code==="auth/wrong-password"||e.code==="auth/invalid-credential"?"The password on your slip is not right.":"Password not changed — "+(e.code||e.message),true); }
+  S._pw=null; await saveMyDetails({name,mobile:fmtPhones(mob),cnic,mustSetup:false,initPw:DEL,setupMs:Date.now()}); let note=""; try{ note=await emailChange(mail); }catch(e){ note=" The Gmail could not be set ("+(e.code||e.message)+") — try again from ☰ → My account."; }
+  audit("Account completed",`${name} (${ROLES[role()]}${mySchool()?", "+mySchool():""})`); toast("Thank you — your account is ready."+note); S.view=homeView(); location.hash=S.view; boot(); } });
+/* ☰ → My account: anyone can correct his name, mobile, CNIC and move his login to his own email */
+Object.assign(EXTRA_ACT,{ myAcct: () => { const u=me(); modal(`<h3>👤 My account</h3><p class="hint" style="margin-top:0">Login: <b>${h(u.email||"")}</b> · ${h(ROLES[u.role]||"")}${u.school&&u.school!=="ALL"?" · "+h(u.school):""}</p>
+   <div class="grid"><div class="f" style="grid-column:1/-1"><label>Name</label><input id="maName" value="${h(u.name||"")}"></div><div class="f"><label>Mobile</label><input id="maMob" value="${h(u.mobile||"")}"></div><div class="f"><label>CNIC</label><input id="maCnic" value="${h(u.cnic||"")}"></div>
+    <div class="f" style="grid-column:1/-1"><label>Move my login to my own Gmail / email (optional)</label><input id="maMail" type="email" placeholder="yourname@gmail.com"><span class="mini mute">A link is sent there; after opening it, sign in with that email and your same password. Signing in again may be asked first if you signed in long ago.</span></div></div>
+   <div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" data-act="myAcctSave">Save</button></div>`); },
+  myAcctSave: async () => { const v=id=>($("#"+id)?.value||"").trim(), d={name:v("maName")||me().name, mobile:v("maMob"), cnic:v("maCnic")};
+    if(d.mobile&&phonesBad(d.mobile).length) return toast("Write the mobile like 0300-1234567.",true); if(d.cnic&&!CNIC_RX.test(d.cnic)) return toast("Write the CNIC like 12345-1234567-1.",true); if(d.mobile) d.mobile=fmtPhones(d.mobile);
+    try{ await saveMyDetails(d); }catch(e){ return toast("Not saved — "+e.message,true); } let note=""; try{ note=await emailChange(v("maMail")); }catch(e){ note=e.code==="auth/requires-recent-login"?" To change the login, sign out, sign in again and try at once.":" Email not changed ("+(e.code||e.message)+")."; }
+    closeModal(); toast("Saved."+note); boot(); } });
+/* when the person has moved to his own Gmail, his user record follows */
+{ const o=Fire.onAuth; Fire.onAuth=async function(u){ const r=await o.call(this,u); try{ if(u&&S.user&&!S.user.pending&&S.user.email&&u.email&&S.user.email.toLowerCase()!==u.email.toLowerCase()){ await this.m.updateDoc(this.m.doc(this.db,"users",u.uid),{email:u.email}); S.user.email=u.email; } }catch(e){} return r; }; }
+/* SA: who may read all messages and send to users (DQ office) — a tick in the users table */
+{ const o=uWingCell; uWingCell=function(u){ return o(u)+(u.role==="hq"?`<label class="mini" style="display:flex;gap:4px;align-items:center;margin-top:4px" title="May read every message and send messages to users"><input type="checkbox" data-uf="mailAll" data-id="${h(u.uid)}" ${u.mailAll?"checked":""}> 📨 Messages officer</label>`:"")+(u.mustSetup?`<div class="mini" style="color:#b45309">⏳ not signed in yet</div>`:""); }; }
+
+/* ---------- 🎫 Offered — awaiting joining, down to the section and the child ---------- */
+{ const SR=(code,cl)=>secsOf(code,cl);
+  VIEWS.offers.regions.ofBody = function(){ const p=S.params, sch=schoolList().filter(s=>!mySchool()||s.code===mySchool()), O=offers(sch.map(s=>s.code)), red=cfgN("offerDays");
+    const F=O.filter(w=>(!p.ofS||w.school===p.ofS)&&(!p.ofC||w.cl===p.ofC)&&(!p.ofX||(p.ofX==="-"?!w.osec:w.osec===p.ofX)));
+    const row=code=>{ const t=schoolStats(code), o=O.filter(w=>w.school===code), g=o.filter(w=>w.gender==="g").length; return {code,t,n:o.length,g,b:o.length-g}; };
+    const R=sch.map(s=>row(s.code)), T=R.reduce((a,r)=>({str:a.str+r.t.str,auth:a.auth+r.t.auth,n:a.n+r.n,g:a.g+r.g,b:a.b+r.b}),{str:0,auth:0,n:0,g:0,b:0});
+    const dn=(n,pp)=>n?`<span class="dn" data-act="setP" data-p="${pp}">${n}</span>`:`<span class="mute">0</span>`;
+    const cls=[...new Map(O.filter(w=>!p.ofS||w.school===p.ofS).map(w=>[w.school+"|"+w.cl,{school:w.school,cl:w.cl}])).values()].sort((a,b)=>a.school.localeCompare(b.school));
+    const clBlock=x=>{ const c=S.schools[x.school]?.classes.find(c=>c.cl===x.cl), st=c?classStats(x.school,c):{str:0,auth:0,secs:[]}, oc=O.filter(w=>w.school===x.school&&w.cl===x.cl), n=oc.length, base=`ofS=${encodeURIComponent(x.school)}&ofC=${encodeURIComponent(x.cl)}`;
+      const sec=(st.secs||[]).map(s=>{ const k=oc.filter(w=>w.osec===s.s).length; return `<tr class="${p.ofC===x.cl&&p.ofX===s.s?"sel":""}"><td></td><td style="padding-left:18px">${h(x.cl)}-${h(s.s)}</td><td class="n">${nf(s.auth)}</td><td class="n">${nf(s.str)}</td><td class="n">${sgt(s.str-s.auth)}</td><td class="n">${dn(k,base+"&ofX="+encodeURIComponent(s.s))}</td><td class="n">${nf(s.str+k)}</td><td class="n ${s.str+k-s.auth>0?"neg":""}">${sgt(s.str+k-s.auth)}</td></tr>`; }).join("");
+      const un=oc.filter(w=>!w.osec).length;
+      return `<tr class="${p.ofC===x.cl&&!p.ofX?"sel":""}" style="background:#f8fafc"><td>${h(x.school)}</td><td><b class="dn" data-act="setP" data-p="${base}&ofX=">${h(x.cl)}</b></td><td class="n">${nf(st.auth)}</td><td class="n">${nf(st.str)}</td><td class="n">${sgt(st.str-st.auth)}</td><td class="n"><b>${dn(n,base+"&ofX=")}</b></td><td class="n"><b>${nf(st.str+n)}</b></td><td class="n ${st.str+n-st.auth>0?"neg":""}"><b>${sgt(st.str+n-st.auth)}</b></td></tr>${sec}${un?`<tr><td></td><td style="padding-left:18px" class="mute">section not chosen yet</td><td colspan="3"></td><td class="n">${dn(un,base+"&ofX=-")}</td><td colspan="2"></td></tr>`:""}`; };
+    const may=w=>canEnter(w.school);
+    return `<h3 style="margin:4px 0 6px">If they all join — strength and ${h(L("sd"))}</h3>
+     <div class="scroll"><table class="sttab"><tr><th>School</th><th class="n">${h(L("auth"))}</th><th class="n">Strength now</th><th class="n">${h(L("sd"))} now</th><th class="n">Offered (${h(L("g"))} / ${h(L("b"))})</th><th class="n">Projected strength</th><th class="n">Projected ${h(L("sd"))}</th></tr>
+      ${R.map(r=>`<tr class="${p.ofS===r.code?"sel":""}"><td><b class="dn" data-act="setP" data-p="ofS=${h(p.ofS===r.code?"":r.code)}&ofC=&ofX=">${h(r.code)}</b></td><td class="n">${nf(r.t.auth)}</td><td class="n">${nf(r.t.str)}</td><td class="n">${sgt(r.t.sd)}</td><td class="n">${r.n?`<b class="dn" data-act="setP" data-p="ofS=${h(r.code)}&ofC=&ofX=">${r.n}</b> <span class="mute">(${r.g} / ${r.b})</span>`:`<span class="mute">0</span>`}</td><td class="n"><b>${nf(r.t.str+r.n)}</b></td><td class="n ${r.t.str+r.n-r.t.auth>0?"neg":""}"><b>${sgt(r.t.str+r.n-r.t.auth)}</b></td></tr>`).join("")}
+      <tr class="tot"><td>${h(L("gtotal"))}</td><td class="n">${nf(T.auth)}</td><td class="n">${nf(T.str)}</td><td class="n">${sgt(T.str-T.auth)}</td><td class="n">${T.n} (${T.g} / ${T.b})</td><td class="n">${nf(T.str+T.n)}</td><td class="n">${sgt(T.str+T.n-T.auth)}</td></tr></table></div>
+     ${cls.length?`<h3 style="margin:14px 0 6px">Class and section${p.ofS?" — "+h(p.ofS):""} <span class="mini mute">(click a number to see those children)</span></h3><div class="scroll"><table class="sttab"><tr><th>School</th><th>Class / section</th><th class="n">${h(L("auth"))}</th><th class="n">Now</th><th class="n">${h(L("sd"))} now</th><th class="n">Offered</th><th class="n">Projected</th><th class="n">Projected ${h(L("sd"))}</th></tr>${cls.map(clBlock).join("")}</table></div>`:""}
+     <h3 style="margin:14px 0 6px">The children (${F.length})${p.ofS?` — ${h(p.ofS)}${p.ofC?" "+h(p.ofC):""}${p.ofX?(p.ofX==="-"?" (no section yet)":"-"+h(p.ofX)):""} <button class="btn s" data-act="setP" data-p="ofS=&ofC=&ofX=">show all</button>`:""}</h3>
+     ${F.length?`<div class="scroll"><table><tr><th>#</th><th>School</th><th>Class</th><th>Section</th><th>Name</th><th>Father</th><th>${h(L("g"))}/${h(L("b"))}</th><th>Category</th><th>Contact</th><th>Test marks</th><th>Offered on</th><th class="n">Days</th><th>Remarks</th><th></th></tr>
+      ${F.sort((a,b)=>(a.offerAt||0)-(b.offerAt||0)).map((w,i)=>{ const d=daysSince(w.offerAt); return `<tr><td class="mute">${i+1}</td><td>${h(w.school)}</td><td>${h(w.cl)}</td>
+        <td>${may(w)?`<select class="in" style="width:auto" data-osec="${h(w.id)}"><option value="">—</option>${SR(w.school,w.cl).map(s=>`<option ${w.osec===s?"selected":""}>${h(s)}</option>`).join("")}</select>`:h(w.osec||"–")}</td>
+        <td><b class="dn" data-act="ofOpen" data-id="${h(w.id)}" title="Everything the parents gave">${h(w.name)}</b></td><td>${h(w.father||"")}</td><td>${w.gender==="g"?"G":w.gender==="b"?"B":""}</td><td>${h(catLabel(w.cat))}</td><td>${h(w.contact||"")}</td><td>${h(w.marks||"")}</td><td>${h(w.offerAt?fmtD(w.offerAt):"–")}</td><td class="n ${d!=null&&d>red?"neg":""}">${d==null?"–":d}</td><td style="white-space:normal;max-width:220px" class="mini">${h([w.dqRemarks,w.schRemarks].filter(Boolean).join(" · "))}</td>
+        <td style="white-space:nowrap">${may(w)?`<button class="btn s p" data-act="admitDlg" data-id="${h(w.id)}">Admit</button> <button class="btn s" data-act="wEdit" data-id="${h(w.id)}" title="All details">✎</button> <button class="btn s" data-act="offerSlip" data-id="${h(w.id)}" title="Offer letter">🖨</button> <button class="btn s r" data-act="offerNo" data-id="${h(w.id)}" title="Parents declined">Not joining</button>`:""}</td></tr>`; }).join("")}</table></div><p class="hint">Red = waiting more than ${red} days — worth a phone call (change the days in Setup → Lists & rules). Choose the <b>section</b> the child will join; it is used when you press Admit. Click a name for everything the parents gave.</p>`:`<p class="mute">Nobody here.</p>`}`; };
+}
+document.addEventListener("change",async e=>{ const id=e.target.dataset?.osec; if(!id) return; const w=S.waiting.find(x=>x.id===id); if(!w) return;
+  try{ await DB.apply({set:[],inc:[],upd:[{col:"waiting",id,data:{osec:e.target.value||DEL,updatedAt:TS,updatedBy:me().name||""}}],noIdx:true}); toast(`${w.name}: section ${e.target.value||"cleared"}.`); }catch(err){ toast(err.message,true); } });
+Object.assign(EXTRA_ACT,{ ofOpen: el => { const w=S.waiting.find(x=>x.id===el.dataset.id); if(!w) return; const skip=new Set(["id","atMs","at","updatedAt","session","deleted"]);
+  const lab={name:"Name",father:"Father",gender:"Girl / boy",cat:"Category",contact:"Contact",reg:"Registration / Adm No",unit:"Unit / rank",dob:"Date of birth",date:"Applied on",cl:"Class",school:"School",status:"Status",marks:"Test marks",offerAt:"Offered on",offerBy:"Offered by",osec:"Section",dqRemarks:"DQ remarks",schRemarks:"School remarks",admsn:"Admission",remarks:"Remarks",by:"Entered by"};
+  modal(`<h3>${h(w.name)} — ${h(OFFER_ST)}</h3><table>${Object.entries(w).filter(([k,v])=>!skip.has(k)&&v!==""&&v!=null&&typeof v!=="object").map(([k,v])=>`<tr><td class="mute">${h(lab[k]||k)}</td><td><b>${h(k==="cat"?catLabel(v):k==="offerAt"?fmtDT(v):k==="gender"?(v==="g"?"Girl":v==="b"?"Boy":v):String(v))}</b></td></tr>`).join("")}</table>
+   <div class="row">${canEnter(w.school)?`<button class="btn" data-act="wEdit" data-id="${h(w.id)}">✎ Correct</button><button class="btn" data-act="offerSlip" data-id="${h(w.id)}">🖨 Offer letter</button><button class="btn p" data-act="admitDlg" data-id="${h(w.id)}">Admit</button>`:""}<button class="btn" data-act="closeModal">Close</button></div>`); } });
+setTimeout(()=>{ const o=ACT.admitDlg; ACT.admitDlg=(el,...a)=>{ const r=o(el,...a); const w=S.waiting.find(x=>x.id===el.dataset.id); if(w?.osec&&$("#adSec")) $("#adSec").value=w.osec; return r; }; },0);
+
+/* ---------- ⚡ Go to anything — every page and tab, from anywhere (Ctrl+K) ---------- */
+function gotoItems(){ const I=[]; const add=(l,v,p,ok=true)=>{ if(ok&&allowed(v)) I.push({l,v,p:p||""}); };
+  for(const n of NAV) if(n[2]()) add(String(n[1]).replace(/<[^>]+>/g,"").trim(),n[0]);
+  add("Daily entry — admissions & withdrawals","entry"); add("New admissions — waiting list","waiting","tab=new"); add("🧪 Test results & merit list","tests"); add("🎫 Offered — awaiting joining","offers"); add("Transfers in transit","transfers");
+  if(canSeeStudents()) for(const [k,l] of [["reg","Register"],["cat","Category-wise strength"],["chk","Data check & 🚩 flags"],["unv","Unverified records"],["verd","Verified records"],["sib","Siblings"],["dup","Duplicates"],["health","Health"],["att","📋 Attendance — today"],["docs","📎 All documents"],["trash","Trash"]]) add("Students → "+l,"students","tab="+k,k!=="docs"||isSA()||role()==="hq");
+  if(canSeeStudents()) { add("Students → 📅 Attendance register","students","tab=att&at=reg"); }
+  for(const pr of (typeof presets==="function"?presets():[])) add("Report → "+pr.name,"reports","preset="+pr.id);
+  if(isSA()) for(const [k,l] of SETUP_TABS) add("Setup → "+l,"setup","st="+k);
+  add("📨 Messages — unread","mail","mf=unread"); add("📨 Messages — open issues","mail","mf=issues"); return I; }
+function gotoOpen(){ S.gotoQ=""; modal(`<h3>⚡ Go to</h3><input id="gotoIn" class="in" placeholder="Type a few letters — e.g. register, offer, fees, users…" autocomplete="off"><div id="gotoL" style="max-height:60vh;overflow:auto;margin-top:8px">${gotoList("")}</div>`); setTimeout(()=>$("#gotoIn")?.focus(),50); }
+function gotoList(q){ const n=norm(q); const L=gotoItems().filter(x=>!n||n.split(" ").every(w=>norm(x.l).includes(w))); return L.slice(0,80).map((x,i)=>`<button class="mit" data-act="gotoGo" data-v="${h(x.v)}" data-p="${h(x.p)}" ${i===0?'data-first="1"':""}>${h(x.l)}</button>`).join("")||`<p class="mute">Nothing matches.</p>`; }
+document.addEventListener("input",e=>{ if(e.target.id==="gotoIn"){ const b=$("#gotoL"); if(b) b.innerHTML=gotoList(e.target.value); } });
+document.addEventListener("keydown",e=>{ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&S.user&&!S.user.pending){ e.preventDefault(); gotoOpen(); } if(e.key==="Enter"&&e.target.id==="gotoIn"){ const b=document.querySelector("#gotoL [data-first]"); if(b) b.click(); } });
+Object.assign(EXTRA_ACT,{ gotoOpen, gotoGo: el => { closeModal(); go(el.dataset.v, el.dataset.p?pq(el.dataset.p):{}); } });
+
+/* ---------- v4.44 — 📋 Attendance gets its own tab; Dashboard box (present / absent) → school boxes → sections → children ---------- */
+const canAttAll = () => isSA()||["hq","clerk","principal"].includes(role())||isStuViewer();
+{ const i=NAV.findIndex(n=>n[0]==="attend"); if(i>=0) NAV.splice(i,1); const j=NAV.findIndex(n=>n[0]==="students"); NAV.splice(j+1,0,["attend","📋 Attendance",()=>role()==="teacher"||canAttAll()]); }
+{ const o=VIEWS.attend.shell; VIEWS.attend.shell=(...a)=>role()==="teacher"?o(...a):`<div class="panel" id="attBody"></div>`; VIEWS.attend.regions={ attBody(){ return role()==="teacher"?"":attTabHtml(); } }; }
+setTimeout(()=>{ const o=VIEWS.students.shell; VIEWS.students.shell=(...a)=>{ if(S.params.tab==="att"){ const p={...S.params}; delete p.tab; setTimeout(()=>go("attend",p),0); } return o(...a); }; },0);
+const attSum = D => D.reduce((s,d)=>({n:s.n+(d.n||0),p:s.p+(d.p||0),a:s.a+(d.a||[]).length,l:s.l+(d.l||[]).length}),{n:0,p:0,a:0,l:0});
+const secCount = code => (S.schools[code]?.classes||[]).reduce((s,x)=>s+(x.secs||[]).length,0);
+/* the Dashboard box */
+function attKpi(codes, K){ if(!canAttAll()) return ""; const day=isoDay(Date.now()); attTodayLoad(day); const X=S.attT, D=X?.day===day?(X.D||[]).filter(d=>codes.includes(d.school)):[], t=attSum(D), secs=codes.reduce((s,c)=>s+secCount(c),0);
+  return K(`data-act="go" data-id="attend" data-p="at=today"`,"Attendance today",D.length?`${nf(t.p)} / <span style="font-size:inherit;color:#b91c1c">${nf(t.a)}</span>`:"–",
+    D.length?`present / absent · ${Math.round(t.p*100/Math.max(1,t.n))}%${t.l?` · ${nf(t.l)} leave`:""}<br>${D.length} of ${secs} sections marked`:`not marked yet · ${secs} sections`,"","kg3"); }
+KPI_NAMES.att="Attendance today";
+{ const o=kpiKey; kpiKey=function(el){ return el.dataset.id==="attend"?"att":o(el); }; }
+/* school boxes, like the Categories box */
+function attCards(day){ const X=S.attT; if(!X||X.day!==day) return `<p class="mute">Loading attendance…</p>`; const codes=schoolList().filter(s=>!mySchool()||s.code===mySchool()).map(s=>s.code), sel=S.params.aS||"";
+  const box=(code,lab,D,secs)=>{ const t=attSum(D); return `<div class="kpi click ${sel===code?"kg1":"kg3"}" role="button" tabindex="0" data-act="setP" data-p="aS=${h(code)}&aL=" style="${sel===code?"outline:3px solid var(--gold,#c9a227)":""}"><span>${h(lab)}</span><b>${D.length?`${nf(t.p)} / <span style="font-size:inherit;color:#b91c1c">${nf(t.a)}</span>`:"–"}</b><i>${D.length?`present / absent · ${Math.round(t.p*100/Math.max(1,t.n))}%${t.l?` · leave ${t.l}`:""}<br>`:""}${D.length} of ${secs} sections marked</i></div>`; };
+  return `<div class="kpis" style="margin-bottom:10px">${codes.length>1?box("","All schools",X.D.filter(d=>codes.includes(d.school)),codes.reduce((s,c)=>s+secCount(c),0)):""}${codes.map(c=>box(c,c,X.D.filter(d=>d.school===c),secCount(c))).join("")}</div>`; }
+/* section table: the numbers open the children */
+attSecTbl = function(code, day){ const X=S.attT; if(!X||X.day!==day) return ""; const D=Object.fromEntries(X.D.filter(d=>d.school===code).map(d=>[d.cl+"|"+d.sec,d])), AL=S.params.aL;
+  const T=(S.users||[]).filter(u=>u.role==="teacher"&&u.school===code&&u.active!==false), tOf=(cl,s)=>T.filter(u=>u.tcl===cl&&u.tsec===s).map(u=>u.name).join(", ");
+  const dn=(n,k,cls)=>n?`<b class="dn ${cls||""}" data-act="setP" data-p="aL=${encodeURIComponent(k)}">${n}</b>`:`<span class="mute">0</span>`, t=attSum(Object.values(D));
+  const rows=(S.schools[code]?.classes||[]).flatMap(c=>(c.secs||[]).map(x=>{ const d=D[c.cl+"|"+x.s], k=c.cl+"|"+x.s;
+    return `<tr class="${AL===k?"sel":""}"><td><b class="dn" data-act="setP" data-p="aL=${encodeURIComponent(k)}">${h(c.cl)}-${h(x.s)}</b></td><td>${h(tOf(c.cl,x.s))||`<span class="mute">${isSA()?"no teacher account":""}</span>`}</td>${d?`<td class="n">${d.n}</td><td class="n">${dn(d.p,k)}</td><td class="n">${dn((d.a||[]).length,k,"neg")}</td><td class="n">${dn((d.l||[]).length,k)}</td><td class="n"><b>${d.n?Math.round(d.p*100/d.n)+"%":"–"}</b></td><td class="mini">✓ ${h(d.by||"")} ${h(fmtT(d.atMs))}</td>`:`<td colspan="5" class="mute">—</td><td><span class="tag t-out">Not marked</span></td>`}
+     <td style="white-space:nowrap"><button class="btn s" data-act="setP" data-p="at=reg&aC=${encodeURIComponent(c.cl)}&aX=${encodeURIComponent(x.s)}">📅 Register</button>${attCanMark(code)?` <button class="btn s" data-act="setP" data-p="at=mark&aC=${encodeURIComponent(c.cl)}&aX=${encodeURIComponent(x.s)}&d=${day}">✎ Mark</button>`:""}</td></tr>`; })).join("");
+  return `<div class="ph" style="margin-top:12px"><h3 style="margin:0">${h(code)} — section by section</h3><div class="pills"><button class="btn s ${AL==="ALL"?"p":""}" data-act="setP" data-p="aL=ALL">👥 All absent & on leave today (${t.a+t.l})</button></div></div>
+   ${attKids(code,day)}<div class="scroll" style="margin-top:10px"><table><tr><th>Section</th><th>Class teacher</th><th class="n">On roll</th><th class="n">Present</th><th class="n">Absent</th><th class="n">Leave</th><th class="n">%</th><th>Marked</th><th></th></tr>${rows}
+   <tr class="tot"><td>${h(L("gtotal"))}</td><td></td><td class="n">${nf(t.n)}</td><td class="n">${nf(t.p)}</td><td class="n">${nf(t.a)}</td><td class="n">${nf(t.l)}</td><td class="n">${t.n?Math.round(t.p*100/t.n)+"%":"–"}</td><td colspan="2"></td></tr></table></div>`; };
+/* the children — every name opens the student's record */
+function attKids(code, day){ const k=S.params.aL; if(!k) return ""; const X=S.attT; if(!X||X.day!==day) return "";
+  let D=X.D.filter(d=>d.school===code); const all=k==="ALL"; if(!all){ const [cl,sec]=k.split("|"); D=D.filter(d=>d.cl===cl&&d.sec===sec); }
+  const R=stuOf(code); if(!R){ ensureStu(code).then(attRedraw).catch(()=>{}); return `<p class="mute">Loading the names…</p>`; }
+  const M=new Map(R.map(r=>[r.id,r])), rows=[];
+  for(const d of D){ for(const id of d.a||[]) rows.push({id,st:"Absent",d}); for(const id of d.l||[]) rows.push({id,st:"Leave",d});
+    if(!all) for(const r of R.filter(r=>r.cl===d.cl&&r.sec===d.sec&&r.status==="On roll"&&!(d.a||[]).includes(r.id)&&!(d.l||[]).includes(r.id))) rows.push({id:r.id,st:"Present",d}); }
+  const [cl,sec]=all?["",""]:k.split("|"), notMarked=!all&&!D.length;
+  const ord={Absent:0,Leave:1,Present:2}; rows.sort((a,b)=>ord[a.st]-ord[b.st]||String(M.get(a.id)?.cl||"").localeCompare(String(M.get(b.id)?.cl||""),undefined,{numeric:true})||String(M.get(a.id)?.name||"").localeCompare(String(M.get(b.id)?.name||"")));
+  return `<h3 style="margin:14px 0 6px">${all?`${h(code)} — every child absent or on leave on ${h(fmtD(Date.parse(day+"T12:00")))}`:`${h(code)} ${h(cl)}-${h(sec)} — every child on ${h(fmtD(Date.parse(day+"T12:00")))}`} <button class="btn s" data-act="setP" data-p="aL=">✕ close</button></h3>
+   ${notMarked?`<p class="mute">This section has not marked attendance for this day.</p>`:rows.length?`<div class="scroll"><table><tr><th>#</th><th>Class – Sec</th><th>Adm No</th><th>Name</th><th>Father</th><th>Contact</th><th>Today</th></tr>
+    ${rows.map((x,i)=>{ const r=M.get(x.id)||{}; return `<tr class="click" data-act="openStu" data-id="${h(x.id)}"><td class="mute">${i+1}</td><td>${h(r.cl||x.d.cl)}-${h(r.sec||x.d.sec)}</td><td>${h(r.admNo||"")}</td><td><b>${h(r.name||"(record not found)")}</b></td><td>${h(r.father||"")}</td><td>${h(r.contact||"")}</td><td><span class="tag" style="background:${x.st==="Absent"?"#fee2e2;color:#991b1b":x.st==="Leave"?"#fef3c7;color:#92400e":"#dcfce7;color:#166534"}">${x.st}</span></td></tr>`; }).join("")}</table></div><p class="hint">Click a child to open his record.</p>`:`<p class="mute">Nobody absent or on leave.</p>`}`; }
+{ const o=attTabHtml; attTabHtml=function(){ const x=o(); if((S.params.at||"today")!=="today") return x; const day=S.params.d&&S.params.d<=isoDay(Date.now())?S.params.d:isoDay(Date.now());
+  return x.replace(/<table class="sttab"><tr><th>School<\/th><th class="n">Sections marked<\/th>[\s\S]*?<\/table>/, attCards(day)); }; }
 
 /* =====================================================================
    13) STUDENT DATA BANK — one record per student, filled gradually.
@@ -5499,7 +5822,7 @@ function stuRegHtml(){ const code=stuSchool(); if(!code) return `<div class="pan
         <p class="hint" style="margin-top:0">Strength comes from the entries; this shows how many of those students are already in the data bank. Fill it school by school with the Excel import — nothing here changes strength.</p><div class="scroll" id="sReg"></div></div>`;}
 const stuTab = () => { const t=S.params.tab||"reg"; return canSeeStudents()?t:"cat"; };
 VIEWS.students = {
-  shell(){ const T=[["reg","Register"],["cat","Category-wise strength"],["chk",`Data check${canSeeStudents()&&flagCount()?` <span class="badge" title="Records flagged as not up to standard">🚩 ${nf(flagCount())}</span>`:""}`],["unv",`📥 Unverified${canSeeStudents()?` <span class="badge">${nf(idxAll().filter(r=>r.status==="On roll"&&!r.ver&&(!mySchool()||r.school===mySchool())).length)}</span>`:""}`],["verd",`✅ Verified${canSeeStudents()?` <span class="badge" style="background:#16a34a">${nf(idxAll().filter(r=>r.status==="On roll"&&r.ver&&(!mySchool()||r.school===mySchool())).length)}</span>`:""}`],["sib","Siblings in APEIs"],["dup",`👥 Duplicates${canSeeStudents()&&dupGroups().length?` (${dupGroups().length})`:""}`],["health","❤ Health"],["att","📋 Attendance"],["con","Contacts"],["docs","📎 Documents"],["trash","🗑 Trash"]].filter(([k])=>k==="att"?canSeeStudents():k==="docs"?(isSA()||role()==="hq"):k==="con"?isSA():k==="trash"?canDecide()&&canSeeStudents():k==="health"?canSeeStudents()&&canSD():k==="cat"||canSeeStudents()); const t=stuTab();
+  shell(){ const T=[["reg","Register"],["cat","Category-wise strength"],["chk",`Data check${canSeeStudents()&&flagCount()?` <span class="badge" title="Records flagged as not up to standard">🚩 ${nf(flagCount())}</span>`:""}`],["unv",`📥 Unverified${canSeeStudents()?` <span class="badge">${nf(idxAll().filter(r=>r.status==="On roll"&&!r.ver&&(!mySchool()||r.school===mySchool())).length)}</span>`:""}`],["verd",`✅ Verified${canSeeStudents()?` <span class="badge" style="background:#16a34a">${nf(idxAll().filter(r=>r.status==="On roll"&&r.ver&&(!mySchool()||r.school===mySchool())).length)}</span>`:""}`],["sib","Siblings in APEIs"],["dup",`👥 Duplicates${canSeeStudents()&&dupGroups().length?` (${dupGroups().length})`:""}`],["health","❤ Health"],["att","📋 Attendance"],["con","Contacts"],["docs","📎 Documents"],["trash","🗑 Trash"]].filter(([k])=>k==="att"?false:k==="docs"?(isSA()||role()==="hq"):k==="con"?isSA():k==="trash"?canDecide()&&canSeeStudents():k==="health"?canSeeStudents()&&canSD():k==="cat"||canSeeStudents()); const t=stuTab();
     return `<div class="subtabs">${T.map(([k,l])=>`<button class="pill ${t===k?"on":""}" data-act="setP" data-p="tab=${k}">${l}</button>`).join("")}${canSeeStudents()?`<span class="hint" style="margin:0 0 0 auto;align-self:center">Tip: the search box at the top finds any student in all schools — press <kbd>/</kbd></span>`:""}</div>`
       + (t==="att" ? `<div class="panel" id="attBody"></div>` : t==="unv"||t==="verd" ? `<div class="panel" id="vlBody"></div>` : t==="dup" ? `<div class="panel" id="dupBody"></div>` : t==="health" ? `<div class="panel" id="hlBody"></div>` : t==="trash" && canDecide() ? `<div class="panel"><div class="scroll" id="trBody"></div></div>` : t==="chk" ? chkShell() : t==="con" && isSA() ? contactsHtml() : t==="cat" ? catPanelHtml() : t==="sib" ? `<div class="panel"><div class="ph"><h2>Siblings across all APEIs</h2><div class="pills"><select class="in" style="width:auto" data-chg="setPsel" data-k="sibSch"><option value="">All schools</option>${schoolList().map(s=>`<option ${S.params.sibSch===s.code?"selected":""}>${h(s.code)}</option>`).join("")}</select><label class="ck"><input type="checkbox" data-chg="setPck" data-k="sibX" ${S.params.sibX?"checked":""}> only families in 2+ campuses</label><label class="ck"><input type="checkbox" data-chg="setPck" data-k="sibAll" ${S.params.sibAll?"checked":""}> include students who left</label>${expBar("siblings")}</div></div><div class="scroll" id="sibBody"></div></div>` : stuRegHtml()); },
   regions:{
