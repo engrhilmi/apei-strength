@@ -346,6 +346,14 @@ svg.ic{width:1.08em;height:1.08em;vertical-align:-.17em;fill:none;stroke:current
 :root[data-look=formal] nav a{color:#c9d3e8;font-weight:600;letter-spacing:.2px;font-size:14px}
 :root[data-look=formal] nav a:hover{color:#fff}
 :root[data-look=formal] nav a.on{background:transparent;color:#fff;border-bottom:3px solid var(--gold)!important;border-radius:0}
+/* v4.45 — the whole tab bar fits on the screen: compact tabs; wraps to a second row instead of scrolling sideways (computers and tablets) */
+@media(min-width:700px){
+ nav{flex-wrap:wrap;overflow-x:visible;justify-content:center;padding:0 8px;gap:0}
+ nav a,:root[data-look=formal] nav a{padding:9px 9px;font-size:13.5px;letter-spacing:0}
+ nav a .badge{font-size:10.5px;padding:1px 5px;margin-left:3px}
+ nav .navback{margin:0 0 0 6px;padding:4px 10px;font-size:13px}
+}
+@media(min-width:700px) and (max-width:1250px){ nav a,:root[data-look=formal] nav a{padding:8px 7px;font-size:13px} }
 :root[data-look=formal] .panel{border-radius:10px;border-color:var(--line);box-shadow:var(--shadow);padding:16px 18px}
 :root[data-look=formal] .panel>h2,:root[data-look=formal] .ph h2{font-size:16.5px;color:light-dark(var(--band),#e6ebf5);padding-left:10px;border-left:3px solid var(--gold);line-height:1.25}
 :root[data-look=formal] h3{color:light-dark(var(--band),#e6ebf5)}
@@ -1062,7 +1070,7 @@ function navHtml(){
   const inc=S.transfers.filter(t=>t.status==="pending" && (isSA()||role()==="hq"||t.to===mySchool())).length;
   const back=S.navStack.length>1||HIDDEN.some(x=>x[0]===S.view&&x[0]!=="entry");
   return NAV.filter(n=>n[2]()).map(([k,l])=>`<a href="#${k==="waiting"&&canEntry()?"entry":k}" class="${S.view===k||(k==="waiting"&&(S.view==="transfers"||S.view==="entry"))?"on":""}">${l}${k==="waiting"&&inc?`<span class="badge" title="Transfers waiting to be accepted">${inc}</span>`:""}${k==="approvals"&&canDecide()&&apprPending().length?`<span class="badge">${apprPending().length}</span>`:""}${k==="setup"&&isSA()&&(S.signups||[]).length?`<span class="badge" title="New sign-up requests">${S.signups.length}</span>`:""}</a>`).join("")+
-    (back?`<button class="navback" data-act="back" title="Back to where you came from (Alt+←)">← Back</button>`:"");
+    (back?`<button class="navback" data-act="back" title="Back to where you came from (Alt+←)">←</button>`:"");
 }
 function renderView(){
   const main=$("#main"); if(!main) return;
