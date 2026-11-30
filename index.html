@@ -5803,6 +5803,53 @@ function attKids(code, day){ const k=S.params.aL; if(!k) return ""; const X=S.at
   new MutationObserver(()=>{ if(!busy){ busy=true; requestAnimationFrame(fit); } }).observe(document.documentElement,{childList:true,subtree:true});
   addEventListener("resize",()=>{ if(!busy){ busy=true; requestAnimationFrame(fit); } }); }
 
+/* ---------- v4.47 — Excel upload check: every problem row can be opened; problems grouped by kind; unknown category words fixed in one go (remembered) ---------- */
+const catAliases = () => ({...(ST().catAlias||{}), ...(S.catAliasLocal||{})});
+{ const o=matchCat; matchCat=function(v){ const r=o(v); if(!r.bad) return r; const s=String(v??"").trim().replace(/^#?\s*\d+\s*[.)\-:]?\s*/,""), a=catAliases()[norm(s)]||catAliases()[norm(v)]; return a&&cats().includes(a)?{cat:a}:r; }; }
+function catGuess(s){ const tok=x=>String(x).toLowerCase().replace(/\boffr?s?\b|\bofficers?\b/g,"offrs").replace(/\bretired\b/g,"retd").replace(/\bdefence\b/g,"def").split(/[^a-z0-9]+/).filter(Boolean);
+  const t=tok(s); if(!t.length) return ""; const C=cats().map(c=>({c,k:tok(c)})).filter(x=>t.every(w=>x.k.includes(w))).filter(x=>t.includes("retd")||!x.k.includes("retd"));
+  if(!C.length) return ""; C.sort((a,b)=>a.k.length-b.k.length); return C.length===1||C[0].k.length<C[1].k.length?C[0].c:""; }
+/* remember which import made the preview, so it can be checked again after a fix */
+for(const n of ["impEntries","impStudents","impWaiting","impTfr","impDc","impFee","impRep"]){ try{ const o=eval(n); if(typeof o!=="function") continue; const w=async function(file){ S.impRedo=()=>w(file); return o.call(this,file); }; eval(`${n}=w`); }catch(e){} }
+const errKey = (I,e) => typeof e==="string" ? e.replace(/"[^"]*"/g,"…").replace(/\d{2,}/g,"…") : `${I.cols.find(c=>c[0]===e.c)?.[1]||e.c} — ${String(e.m).replace(/"[^"]*"/g,"“…”").replace(/\d{3,}/g,"…")}`;
+const errTxt = (I,e) => typeof e==="string" ? e : `${I.cols.find(c=>c[0]===e.c)?.[1]||e.c} — ${e.m}`;
+impTableHtml = function(I){ const ok=I.rows.filter(r=>!r.errs.length), B=I.rows.filter(r=>r.errs.length), bad=B.length, lim=S.impAll?1e6:400, F=S.impF||"", only=S.impOnlyBad;
+  const G={}; for(const r of B) for(const e of r.errs){ const k=errKey(I,e); (G[k] ||= new Set()).add(r.line); }
+  const GK=Object.keys(G).sort((a,b)=>G[b].size-G[a].size);
+  let rowsF=I.rows; if(F) rowsF=B.filter(r=>G[F]?.has(r.line)); else if(only) rowsF=B;
+  const shown=[...rowsF.filter(r=>r.errs.length),...rowsF.filter(r=>!r.errs.length)].slice(0,lim);
+  /* unknown category words in this file */
+  const UC={}; for(const r of B) for(const e of r.errs) if(e.c==="cat"){ const raw=String(r.v.cat||"").trim(); if(raw) UC[raw]=(UC[raw]||0)+1; }
+  const ucK=Object.keys(UC).sort((a,b)=>UC[b]-UC[a]);
+  const listAll=S.impErrAll, LB=F?B.filter(r=>G[F].has(r.line)):B;
+  return `<div class="note" style="margin-top:10px">${h(I.file)}: <b>${ok.length}</b> row${ok.length===1?"":"s"} ready${I.okNote?" ("+h(I.okNote(ok))+")":""}, <b class="${bad?"neg":""}">${bad}</b> with problems${bad?" — shown first. Fix them below or in Excel, or import only the good rows.":"."}</div>
+   ${ucK.length?`<div class="panel" style="border:2px solid #f59e0b;margin:10px 0;padding:10px"><b>🏷 ${ucK.length} categor${ucK.length===1?"y":"ies"} in this file ${ucK.length===1?"is":"are"} written in words the portal does not know</b> (${ucK.reduce((s,k)=>s+UC[k],0)} rows). Tell the portal what each one means — ${isSA()?"it is remembered for every school's future uploads":"it is used for this upload; ask the Super Admin to make it permanent"}:
+     <div class="scroll" style="margin-top:6px"><table><tr><th>Written in the file</th><th class="n">Rows</th><th>Means this portal category</th></tr>${ucK.map((k,i)=>{ const g=catGuess(k); return `<tr><td><b>${h(k)}</b></td><td class="n">${UC[k]}</td><td><select class="in" data-ucat="${h(k)}"><option value="">— leave as a problem —</option>${cats().map((c,j)=>`<option value="${h(c)}" ${c===g?"selected":""}>${j+1}. ${h(c)}</option>`).join("")}</select>${g?` <span class="mini mute">suggested</span>`:""}</td></tr>`; }).join("")}</table></div>
+     <div class="row" style="justify-content:flex-start"><button class="btn p" data-act="ucatApply">✓ Use these and check the file again</button></div></div>`:""}
+   ${bad?`<div style="margin:8px 0"><b>Problems by kind</b> <span class="mini mute">— click one to see only those rows</span><div class="pills" style="flex-wrap:wrap;gap:6px;margin-top:4px">${GK.map(k=>`<button class="pill ${F===k?"on":""}" data-act="impFilt" data-k="${h(k)}">${h(k)} <b>(${G[k].size})</b></button>`).join("")}${F?`<button class="pill" data-act="impFilt" data-k="">✕ all rows</button>`:""}</div></div>
+     <ul class="errlist" style="${listAll?"max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 22px":""}">${LB.slice(0,listAll?1e6:12).map(r=>`<li><a href="#" data-act="impRow" data-l="${r.line}" style="color:inherit"><b>Row ${r.line}</b>: ${r.errs.map(e=>h(errTxt(I,e))).join("; ")}</a></li>`).join("")}
+      ${LB.length>12?`<li style="list-style:none;margin-left:-16px"><button class="btn s" data-act="impErrAllT">${listAll?"Show fewer":`▼ Show all ${LB.length} problem rows`}</button></li>`:""}</ul>`:""}
+   ${bad?`<label class="ck" style="margin:6px 0"><input type="checkbox" data-act="impOnly" ${only||F?"checked":""} ${F?"disabled":""}> Show only the rows with problems in the table</label>`:""}
+   <div class="scroll" style="max-height:420px" id="impTbl"><table><tr><th>Excel row</th><th>Check</th>${I.cols.map(c=>`<th>${h(c[1])}</th>`).join("")}</tr>${shown.map(r=>{ const ec=new Set(r.errs.map(e=>e.c).filter(Boolean));
+     return `<tr id="impr-${r.line}" class="${r.errs.length?"bad":""}"><td>${r.line}</td><td>${r.errs.length?`<span class="neg" title="${h(r.errs.map(e=>errTxt(I,e)).join("; "))}">✕ ${r.errs.length} problem${r.errs.length>1?"s":""}</span>`:r.warns?.length?`<span class="amber" title="${h(r.warns.join("; "))}">✓ with note</span>`:`<span class="pos">✓</span>`}</td>${I.cols.map(c=>`<td class="${ec.has(c[0])?"errc":""}" title="${h(r.errs.filter(e=>e.c===c[0]).map(e=>e.m).join("; "))}">${h(r.v[c[0]]??"")}</td>`).join("")}</tr>`; }).join("")}</table></div>
+   ${rowsF.length>lim?`<p class="hint">Showing ${lim} of ${rowsF.length} rows. <button class="btn s" data-act="impAll">Show all</button></p>`:""}
+   <div class="row"><button class="btn" data-act="impCancel">Cancel</button>${bad?`<button class="btn" data-act="impErrXlsx">Download the ${bad} problem row${bad>1?"s":""} (Excel) to fix</button>`:""}<button class="btn p" data-act="impGo" ${ok.length?"":"disabled"}>Import ${ok.length} good row${ok.length===1?"":"s"}</button></div>`; };
+{ const o=impSet; impSet=function(I){ S.impF=""; S.impOnlyBad=false; S.impErrAll=false; return o(I); }; }
+const impRefill = () => S.imp && fillRegion(S.imp.region,true);
+Object.assign(EXTRA_ACT,{
+  impFilt: el => { S.impF=el.dataset.k||""; S.impErrAll=!!S.impF; impRefill(); },
+  impOnly: el => { S.impOnlyBad=el.checked; impRefill(); },
+  impErrAllT: () => { S.impErrAll=!S.impErrAll; impRefill(); },
+  impRow: el => { const l=el.dataset.l; const go=()=>{ const tr=document.getElementById("impr-"+l); if(!tr) return false; const box=$("#impTbl"); box.scrollTop=tr.offsetTop-box.clientHeight/3; box.scrollIntoView({behavior:"smooth",block:"center"}); tr.style.outline="3px solid #f59e0b"; setTimeout(()=>tr.style.outline="",2500); return true; };
+    if(!go()){ S.impAll=true; impRefill(); setTimeout(go,80); } },
+  ucatApply: async () => { const map={}; for(const s of document.querySelectorAll("[data-ucat]")) if(s.value) map[norm(s.dataset.ucat)]=s.value; if(!Object.keys(map).length) return toast("Choose a category for at least one word.",true);
+    S.catAliasLocal={...(S.catAliasLocal||{}),...map}; if(isSA()) await saveSettings({catAlias:{...(ST().catAlias||{}),...map}},"Remembered for future uploads.");
+    if(S.impRedo){ toast("Checking the file again…"); await S.impRedo(); } },
+});
+/* Setup → Lists & rules: see / remove the remembered category words */
+{ const o=SETUP.lists2; SETUP.lists2=()=>{ const A=ST().catAlias||{}, K=Object.keys(A).sort(); return o()+`<div class="panel"><h2>🏷 Category words remembered from uploads</h2><p class="hint" style="margin-top:0">When a school's Excel writes a category in its own words (e.g. “Def Paid NCO”), the upload check lets you say which category it means; it is remembered here for all future uploads.</p>${K.length?`<table><tr><th>Word in the files</th><th>Means</th><th></th></tr>${K.map(k=>`<tr><td>${h(k)}</td><td>${h(A[k])}</td><td><button class="btn s r" data-act="ucatDel" data-k="${h(k)}">Remove</button></td></tr>`).join("")}</table>`:`<p class="mute">None yet.</p>`}</div>`; }; }
+Object.assign(EXTRA_ACT,{ ucatDel: async el => { const A={...(ST().catAlias||{})}; delete A[el.dataset.k]; await saveSettings({catAlias:A},"Removed."); fillRegion("stBody",true); } });
+
 /* =====================================================================
    13) STUDENT DATA BANK — one record per student, filled gradually.
    Strength figures keep coming from the counters, so a half-filled register never breaks them.
