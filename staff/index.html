@@ -147,9 +147,9 @@ const inService = r => (r.status||"In service")==="In service"||r.status==="On l
 /* the staff record — fields grouped as on the form. lock: once filled, a clerk's change needs approval */
 const FIELDS = [
  ["Personal",[["name","Full name","text",1,1],["father","Father / husband name","text",0,1],["gender","Gender","sel:Female,Male",1],["dob","Date of birth","date",0,1],["cnic","CNIC","cnic",1,1],["domicile","Domicile","text"],["religion","Religion","text"],["marital","Marital status","sel:Single,Married,Widowed,Divorced"],["contact","Mobile","text",1],["contact2","Other phone","text"],["email","Email","text"],["address","Home address","wide"]]],
- ["Service",[["empNo","Employee / staff No","text",0,1],["postId","Post","post",1],["bps","BPS / pay scale","num"],["apptType","Appointment","list:apptTypes"],["joinDate","Joined APEIs on","date",1,1],["joinSchool","Joined this school on","date"],["status","Status","list:statuses",1],["statusDate","Status date (left / retired…)","date"],["prevService","Previous service / experience","wide"]]],
+ ["Service",[["empNo","Employee / staff No","text",0,1],["postId","Post","post",1],["bps","BPS / pay scale","num"],["apptType","Appointment","list:apptTypes"],["joinDate","Joined APEIs on","date",1,1],["joinSchool","Joined this school on","date"],["status","Status","list:statuses",1],["contractEnd","Contract / appointment ends on","date"],["statusDate","Status date (left / retired…)","date"],["prevService","Previous service / experience","wide"]]],
  ["Qualification",[["qual","Highest qualification","list:quals"],["qualSubj","Subjects / major","text"],["qualInst","Institution","text"],["qualYear","Year","num"],["prof","Professional qualification","list:prof"],["expYears","Teaching experience before APEIs (years)","num"]]],
- ["Teaching",[["section","Section / wing","text"],["subjects","Subjects taught","text"],["classes","Classes taught","text"],["classTeacher","Class teacher of","text"]]],
+ ["Teaching",[["section","Section / wing","sel:Pre-school,Junior,Middle,Senior,Whole school / office"],["subjects","Subjects taught","text"],["classes","Classes taught","text"],["classTeacher","Class teacher of","text"]]],
  ["Remarks",[["remarks","Remarks","wide"]]]
 ];
 const ALLF = FIELDS.flatMap(([,L])=>L.map(([k,l,t,req,lock])=>({k,l,t,req:!!req,lock:!!lock})));
@@ -216,8 +216,8 @@ function audit(what, detail){ try{ DB.apply({set:[{col:"audit",id:newId(),data:{
 
 /* in-post numbers per school, shared so that the senior (viewer) sees sanctioned vs in post without reading personal data */
 let pubT=0; function publishCounts(){ if(role()==="viewer"||role()==="principal") return; clearTimeout(pubT); pubT=setTimeout(()=>{ const ops={set:[]};
-  for(const s of schoolList()){ if(mySchool()&&s.code!==mySchool()) continue; const c=countsOf(s.code,true), o=S.counts[s.code];
-    if(!o||JSON.stringify(o.p||{})!==JSON.stringify(c.p)) ops.set.push({col:"staffCount",id:s.code,data:{p:c.p,atMs:Date.now()}}); }
+  for(const s of schoolList()){ if(mySchool()&&s.code!==mySchool()) continue; const c=countsOf(s.code,true), o=S.counts[s.code], T=S.staff.filter(r=>r.school===s.code&&inService(r)&&postOf(r.postId)?.cat==="Teaching"), tm=T.filter(r=>r.gender==="Male").length, tf=T.filter(r=>r.gender==="Female").length;
+    if(!o||JSON.stringify(o.p||{})!==JSON.stringify(c.p)||o.tm!==tm||o.tf!==tf) ops.set.push({col:"staffCount",id:s.code,data:{p:c.p,tm,tf,atMs:Date.now()}}); }
   if(ops.set.length) DB.apply(ops).catch(()=>{}); },3000); }
 function countsOf(code, fromStaff){ if(fromStaff||canSeeStaff()){ const p={}; for(const r of S.staff) if(r.school===code&&inService(r)&&r.postId) p[r.postId]=(p[r.postId]||0)+1; return {p}; } return {p:(S.counts[code]||{}).p||{}}; }
 
@@ -481,7 +481,59 @@ document.addEventListener("change", async e => { const el=e.target;
       await DB.apply({set:[{col:"staffDocs",id:newId(),data:{staffId:r.id,school:r.school,type,img,by:me().uid,byName:me().name||"",atMs:now,at:TS}},{col:"staffEdits",id:newId(),data:{staffId:r.id,school:r.school,name:r.name,kind:"Document added: "+type,changes:[],by:me().uid,byName:me().name||"",role:role(),atMs:now,day:isoDay(now),at:TS}}]});
       delete S.docs[r.id]; delete (S.hist||{})[r.id]; toast("Document saved."); render(); }catch(x){ toast("Not saved — "+x.message,true); } } });
 document.addEventListener("keydown", e => { if(e.target.dataset?.p==="q"&&e.key==="Enter"){ setP({q:e.target.value}); } });
+
+/* ================= v1.2 — vacant posts stand out · 📋 Reports (consolidated, school, section, subject, retiring, completeness) · access withdrawn ================= */
+const WINGS_S = ["Pre-school","Junior","Middle","Senior","Whole school / office"];
+const wingOfTxt = t => { const s=String(t||""); return WINGS_S.includes(s)?s:/pre|eys|mont/i.test(s)?"Pre-school":/jun|jnr|prim/i.test(s)?"Junior":/mid/i.test(s)?"Middle":/sen|snr|college|o.?level|a.?level|matric/i.test(s)?"Senior":s?"Whole school / office":""; };
+DEF_CFG.subjects = ["English","Urdu","Mathematics","General Science","Physics","Chemistry","Biology","Computer Science","Islamiat","Pakistan Studies","Social Studies","Geography / History","Economics / Commerce","Art","Physical Education","Nazra / Quran","EYS / Montessori (all subjects)","Primary (all subjects)"];
+const firstSubj = r => String(r.subjects||"").split(/[,;\/]+/).map(x=>x.trim()).filter(Boolean)[0]||"";
+const subjOf = r => { const f=firstSubj(r); if(!f) return ""; const L=cfg().subjects||DEF_CFG.subjects; return L.find(x=>norm(x)===norm(f))||L.find(x=>norm(x).startsWith(norm(f))||norm(f).startsWith(norm(x)))||f; };
+const isTeach = r => postOf(r.postId)?.cat==="Teaching";
+/* optional breakdown of teaching posts: "Post | Section | Subject | Number" — per school */
+function secLines(code){ return String((cfg().secLines||{})[code]||"").split("\n").map(l=>l.split("|").map(x=>x.trim())).filter(a=>a.length>=4&&Number(a[3])).map(([post,wing,subj,n])=>({post,wing:wingOfTxt(wing)||wing,subj,n:Number(n)})); }
+document.head.insertAdjacentHTML("beforeend",`<style>tr.vacrow td{background:#fff4e5}td.vacc{background:#fde2e2!important;color:#9b1c1c;font-weight:800}tr.vacrow td.vacc{background:#fbd0d0!important}@media print{tr.vacrow td{background:#fff4e5!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}td.vacc{background:#fde2e2!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style>`);
+{ const o=render; render=function(){ o(); for(const td of document.querySelectorAll("#main td")) if((/^\s*\d[\d,]*\s+vacant\s*$/.test(td.textContent)||(td.dataset.vac==="1"))&&!td.closest("tr.tot")){ td.classList.add("vacc"); if(td.closest("#tPosts,.vacTbl")) td.closest("tr")?.classList.add("vacrow"); } }; }
+/* page / portal access withdrawn by the Super Admin */
+{ const o=boot; boot=function(...a){ if(S.user&&!S.user.lockedOut&&S.user.role!=="superadmin"&&(S.user.blockPortals||[]).includes("staff")) S.user.lockedOut="Access to the Staff Portal has been withdrawn for your account. Contact the Regional Directorate."; return o.apply(this,a); }; }
+for(const n of NAV){ const f=n[2]; n[2]=()=>f()&&!(S.user?.role!=="superadmin"&&(S.user?.blockPages||[]).includes("staff:"+n[0])); }
+{ const i=NAV.findIndex(n=>n[0]==="setup"); NAV.splice(i<0?NAV.length:i,0,["reports","Reports",()=>!(S.user?.role!=="superadmin"&&(S.user?.blockPages||[]).includes("staff:reports"))]); }
+TABLES.rep=["tRep","Staff report"];
+V.reports = () => { const p=S.params, t=p.r||"cons", sch=visSchools(), code=p.school&&sch.some(s=>s.code===p.school)?p.school:"";
+  const tabs=[["cons","Consolidated"],["school","School-wise (post by post)"],["wing","Section-wise"],["subj","Subject-wise"],["retire","Retiring & contracts"],["data","Record completeness"]].filter(([k])=>canSeeStaff()||["cons","school","wing"].includes(k));
+  const schSel=`<select class="in" style="width:auto" data-chg="setSch"><option value="">All schools</option>${sch.map(s=>`<option ${s.code===code?"selected":""}>${h(s.code)}</option>`).join("")}</select>`;
+  const codes=code?[code]:sch.map(s=>s.code), vcell=(x)=>`<td class="n" ${x>0?'data-vac="1"':""}>${x>0?nf(x)+" vacant":x<0?nf(-x)+" extra":"—"}</td>`;
+  let body="";
+  if(t==="cons"){ const F=Object.fromEntries(codes.map(c=>[c,schoolFig(c)]));
+    body=`<table id="tRep" class="vacTbl"><tr><th>School</th><th>Category</th><th class="n">Sanctioned</th><th class="n">In post</th><th class="n">Vacant / extra</th><th class="n">% filled</th></tr>${codes.flatMap(c=>[...CATS,"all"].map((k,j)=>{ const x=F[c][k]; return `<tr class="${k==="all"?"tot":""}"><td>${j?"":`<b>${h(c)}</b>`}</td><td>${k==="all"?"Total":k}</td><td class="n">${nf(x.s)}</td><td class="n">${nf(x.i)}</td>${vcell(x.s-x.i)}<td class="n">${x.s?Math.round(x.i*100/x.s)+"%":"–"}</td></tr>`; })).join("")}
+      ${codes.length>1?(()=>{ const T={}; for(const k of [...CATS,"all"]) T[k]={s:codes.reduce((a,c)=>a+F[c][k].s,0),i:codes.reduce((a,c)=>a+F[c][k].i,0)}; return [...CATS,"all"].map((k,j)=>`<tr class="tot"><td>${j?"":"ALL SCHOOLS"}</td><td>${k==="all"?"Total":k}</td><td class="n">${nf(T[k].s)}</td><td class="n">${nf(T[k].i)}</td>${vcell(T[k].s-T[k].i)}<td class="n">${T[k].s?Math.round(T[k].i*100/T[k].s)+"%":"–"}</td></tr>`).join(""); })():""}</table>`; }
+  if(t==="school"){ body=`<table id="tRep" class="vacTbl"><tr><th>School</th><th>Post</th><th>Category</th><th class="n">BPS</th><th class="n">Sanctioned</th><th class="n">In post</th><th class="n">Vacant / extra</th></tr>${codes.flatMap(c=>postTable(c).filter(x=>!p.onlyVac||x.s>x.i).map((x,j)=>`<tr><td>${j?"":`<b>${h(c)}</b>`}</td><td>${h(x.p.name)}</td><td>${h(x.p.cat)}</td><td class="n">${h(x.p.bps||"")}</td><td class="n">${nf(x.s)}</td><td class="n">${nf(x.i)}</td>${vcell(x.s-x.i)}</tr>`)).join("")}</table>
+    <label class="ck"><input type="checkbox" data-chg="onlyVac" ${p.onlyVac?"checked":""}> Only posts with vacancies</label>`; }
+  if(t==="wing"||t==="subj"){ const key=t==="wing"?"wing":"subj", R=[];
+    for(const c of codes){ const L=secLines(c), staff=canSeeStaff()?S.staff.filter(r=>r.school===c&&inService(r)&&isTeach(r)):[];
+      const groups=[...new Set([...L.map(x=>x[key]).filter(Boolean),...staff.map(r=>key==="wing"?wingOfTxt(r.section):subjOf(r)).filter(Boolean)])];
+      for(const g of groups.sort((a,b)=>key==="wing"?WINGS_S.indexOf(a)-WINGS_S.indexOf(b):a.localeCompare(b))){ const sn=L.filter(x=>x[key]===g).reduce((a,x)=>a+x.n,0), ip=staff.filter(r=>(key==="wing"?wingOfTxt(r.section):subjOf(r))===g).length; R.push({c,g,s:sn,i:ip,has:L.length>0}); } }
+    body=`<table id="tRep" class="vacTbl"><tr><th>School</th><th>${key==="wing"?"Section":"Subject"}</th><th class="n">Sanctioned</th><th class="n">In post (teaching)</th><th class="n">Vacant / extra</th></tr>${R.filter(r=>!p.onlyVac||r.s>r.i).map((r,j,A)=>`<tr><td>${j&&A[j-1].c===r.c?"":`<b>${h(r.c)}</b>`}</td><td>${h(r.g)}</td><td class="n">${r.has?nf(r.s):`<span class="mute">not entered</span>`}</td><td class="n">${nf(r.i)}</td>${r.has?vcell(r.s-r.i):"<td></td>"}</tr>`).join("")||`<tr><td colspan="5" class="mute">Nothing yet.</td></tr>`}</table>
+    <label class="ck"><input type="checkbox" data-chg="onlyVac" ${p.onlyVac?"checked":""}> Only rows with vacancies</label>
+    <p class="hint">“In post” counts teaching staff in service by the <b>${key==="wing"?"Section / wing":"first subject in “Subjects taught”"}</b> of their record. “Sanctioned” comes from each school's <b>breakdown of teaching posts</b>${canPost()?` — <button class="btn s" data-act="secLinesDlg" data-id="${h(code||sch[0]?.code||"")}">✎ Enter the breakdown${code?" for "+h(code):""}</button>`:" (entered by the Regional Directorate)"}.</p>`; }
+  if(t==="retire"&&canSeeStaff()){ const now=Date.now(), yr=now+365*864e5, L=[];
+    for(const r of S.staff.filter(r=>inService(r)&&codes.includes(r.school))){ const dob=Date.parse(r.dob||""); if(dob){ const d=new Date(dob); d.setFullYear(d.getFullYear()+60); if(d.getTime()<=yr) L.push({r,k:"Retires (age 60)",d:d.getTime()}); } const ce=Date.parse(r.contractEnd||""); if(ce&&ce<=now+90*864e5) L.push({r,k:ce<now?"Contract ended":"Contract ends",d:ce}); }
+    L.sort((a,b)=>a.d-b.d); body=`<table id="tRep"><tr><th>School</th><th>Name</th><th>Post</th><th>What</th><th>Date</th></tr>${L.map(x=>`<tr class="click" data-act="go" data-v="rec" data-p="id=${h(x.r.id)}"><td>${h(x.r.school)}</td><td><b>${h(x.r.name)}</b></td><td>${h(postOf(x.r.postId)?.name||"")}</td><td class="${x.d<now?"neg":""}">${x.k}</td><td>${h(fmtD(x.d))}</td></tr>`).join("")||`<tr><td colspan="5" class="mute">Nobody retires in the next 12 months and no contract ends in the next 90 days (only records with a date of birth / contract date are checked).</td></tr>`}</table>`; }
+  if(t==="data"&&canSeeStaff()){ const K=[["cnic","CNIC"],["dob","Date of birth"],["contact","Mobile"],["joinDate","Joining date"],["qual","Qualification"],["section","Section"],["subjects","Subjects"]];
+    body=`<table id="tRep"><tr><th>School</th><th class="n">Staff in service</th>${K.map(([,l])=>`<th class="n">${l}</th>`).join("")}<th class="n">Confirmed by principal</th></tr>${codes.map(c=>{ const R=S.staff.filter(r=>r.school===c&&inService(r)), pc=f=>R.length?Math.round(R.filter(f).length*100/R.length):0, cl=v=>`<td class="n ${v<100?"neg":""}">${v}%</td>`;
+      return `<tr><td><b>${h(c)}</b></td><td class="n">${R.length}</td>${K.map(([k])=>k==="subjects"?cl(pc(r=>!isTeach(r)||r.subjects)):cl(pc(r=>r[k]))).join("")}${cl(pc(r=>r.conf))}</tr>`; }).join("")}</table><p class="hint">Percentage of staff records that have each detail filled in (subjects only for teaching staff).</p>`; }
+  return `<div class="panel"><div class="ph"><h2>📋 Staff reports</h2>${expBtns("rep")}</div><div class="pills" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">${tabs.map(([k,l])=>`<button class="pill ${t===k?"on":""}" data-act="setP" data-p="${h(qs({r:k,school:code}))}">${l}</button>`).join("")}${schSel}</div><div class="scroll">${body}</div>
+   <p class="hint">Vacant posts are shaded <span style="background:#fde2e2;padding:0 6px;border-radius:4px;color:#9b1c1c;font-weight:700">red</span> (whole row light orange) everywhere in the portal, on screen and in prints.</p></div>`; };
+document.addEventListener("change",e=>{ const c=e.target.dataset?.chg; if(c==="setSch") go("reports",{...S.params,school:e.target.value}); if(c==="onlyVac") go("reports",{...S.params,onlyVac:e.target.checked?"1":""}); });
+Object.assign(ACT,{ secLinesDlg: el => { const code=el.dataset.id||visSchools()[0]?.code, cur=(cfg().secLines||{})[code]||"";
+  modal(`<h3>Breakdown of teaching posts — <select id="slS">${visSchools().map(s=>`<option ${s.code===code?"selected":""}>${h(s.code)}</option>`).join("")}</select></h3><p class="hint">One line per group: <b>Post | Section | Subject | Number</b>. Sections: ${WINGS_S.join(", ")}. Subjects: any (the list is in Setup). Example:<br><code>SST | Senior | Physics | 2</code><br><code>PRT | Junior | Primary (all subjects) | 9</code></p><textarea id="slT" class="in" rows="12" style="width:100%;font-family:monospace">${h(cur)}</textarea><div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" data-act="secLinesSave">Save</button></div>`);
+  $("#slS").onchange=e=>{ $("#slT").value=(cfg().secLines||{})[e.target.value]||""; }; },
+  secLinesSave: async () => { const code=$("#slS").value, v=$("#slT").value.trim(), sl={...(cfg().secLines||{}),[code]:v}; await DB.apply({set:[{col:"staffCfg",id:"app",data:{...S.cfg,secLines:sl},merge:true}]}); S.cfg={...S.cfg,secLines:sl}; closeModal(); toast("Breakdown saved."); render(); } });
+/* subjects list editable in Setup */
+{ const o=V.setup; V.setup=()=>o()+(isSA()?`<div class="panel"><h2>Subjects (for subject-wise reports)</h2><form data-form="subjSave"><textarea name="subjects" rows="8" class="in" style="width:100%">${h((cfg().subjects||DEF_CFG.subjects).join("\n"))}</textarea><div class="row"><button class="btn p">Save subjects</button></div></form></div>`:""); }
+Object.assign(FORMS,{ subjSave: async f => { const v=String(new FormData(f).get("subjects")||"").split("\n").map(x=>x.trim()).filter(Boolean); await DB.apply({set:[{col:"staffCfg",id:"app",data:{...S.cfg,subjects:v},merge:true}]}); S.cfg={...S.cfg,subjects:v}; toast("Subjects saved."); } });
+
 DB.start();
+
 </script>
 </body>
 </html>

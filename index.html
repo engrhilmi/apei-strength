@@ -3573,7 +3573,7 @@ Object.assign(EXTRA_ACT,{
 });
 
 /* ---------- 📢 Announcements (Super Admin): a bar under the tabs, optionally flashing or scrolling ---------- */
-const ANN_AUD = [["all","Everyone"],["clerk","All school clerks"],["hq","DQ Office"],["principal","Principals"],["viewer","Senior / viewers"]];
+const ANN_AUD = [["all","Everyone"],["clerk","All school clerks"],["hq","DQ Office"],["principal","Principals and section heads"],["viewer","Senior / viewers"]];
 const ANN_STY = [["banner","Plain banner"],["flash","Flashing (blinks to catch the eye)"],["ticker","Scrolling (moves across the bar)"]];
 const annList = () => ST().ann || [];
 const annSeen = () => { try{ return new Set(JSON.parse(localStorage.getItem("apeis_ann_seen")||"[]")); }catch(e){ return new Set(); } };
@@ -3892,6 +3892,7 @@ async function buildReport(c){
   const w=periodWin(c.period.kind,c.period.from,c.period.to); const needTx=c.blocks.some(b=>b.on&&["kpis","movement","movelist","category","schoolwise"].includes(b.key));
   const tx=needTx?await getTx(w):[]; const x={codes:cfgCodes(c), w, tx, plabel:periodLabel(c.period.kind,w)};
   if(c.blocks.some(b=>b.on&&b.key==="feedef")) await loadFeeRets().catch(()=>[]);
+  if(c.blocks.some(b=>b.on&&b.key==="rreck")) x.staffC=await DB.allDocs("staffCount").catch(()=>[]);
   if(c.blocks.some(b=>b.on&&b.key==="yoy")) x.yoy=await yoyPrep(c, x.codes).catch(e=>({err:e.message}));
   if(c.blocks.some(b=>b.on&&b.key==="roll")) await Promise.all(x.codes.map(code=>ensureStu(code).catch(()=>[])));
   const st=c.asOf ? await asOfState(c.asOf) : null; x.asOf=st?st.day:"";
@@ -5337,7 +5338,7 @@ const WINGS = ["Pre-school","Junior","Middle","Senior","Whole school / office"];
 const ROMAN_N = {I:1,II:2,III:3,IV:4,V:5,VI:6,VII:7,VIII:8,IX:9,X:10,XI:11,XII:12};
 function wingOfCl(code, cl){ if(!cl) return ""; const c=S.schools[code]?.classes?.find(x=>x.cl===cl), l=String(c?lvlOf(c):cl).trim();
   if(/^(EYS|Pre|PG|Nur|KG|Play|Mont)/i.test(l)) return "Pre-school"; const n=ROMAN_N[l.split(/[\s(\-]/)[0].toUpperCase()] || Number(l.match(/^\d+/)?.[0]);
-  if(n) return n<=5?"Junior":n<=8?"Middle":"Senior"; if(/^(O|A|AS|IG|F\.?Sc|FA|ICS|HSSC|SSC|Matric)/i.test(l)) return "Senior"; return ""; }
+  if(n) return n<=3?"Junior":n<=8?"Middle":"Senior"; if(/^(O|A|AS|IG|F\.?Sc|FA|ICS|HSSC|SSC|Matric)/i.test(l)) return "Senior"; return ""; }
 function wingOfUser(u){ if(u.wing) return u.wing; if(u.role==="teacher"&&u.tcl) return wingOfCl(u.school,u.tcl); const s=String(u.sec||"");
   return WINGS.includes(s)?s:/pre|eys|mont/i.test(s)?"Pre-school":/jun|jnr|prim/i.test(s)?"Junior":/mid/i.test(s)?"Middle":/sen|snr|college|o.?level|a.?level|matric/i.test(s)?"Senior":/office|admin|account|whole/i.test(s)?"Whole school / office":""; }
 const clOpts = (code, sel) => `<option value="">—</option>`+((S.schools[code]?.classes)||[]).map(c=>`<option ${c.cl===sel?"selected":""}>${h(c.cl)}</option>`).join("");
@@ -5419,7 +5420,7 @@ function attRegHtml(code,cl,sec,ym){ attRegLoad(code,cl,sec,ym); const X=S.ar; c
   if(!X||X.loading) return nav+`<div class="empty">Loading the register…</div>`; if(X.err) return nav+`<div class="empty">Could not load: ${h(X.err)}</div>`;
   const days=new Date(+ym.slice(0,4),+ym.slice(5,7),0).getDate(), byDay={}; for(const d of X.D) byDay[+d.day.slice(8,10)]=d;
   const inDocs=new Set(X.D.flatMap(d=>[...(d.a||[]),...(d.l||[])])), R=X.R.filter(r=>r.status==="On roll"||inDocs.has(r.id)), marked=Object.keys(byDay).length;
-  const cell=(r,i)=>{ const d=byDay[i]; if(!d) return `<td class="${new Date(ym+"-"+String(i).padStart(2,"0")+"T12:00").getDay()===0?"su":""}"></td>`; return (d.a||[]).includes(r.id)?`<td class="a">A</td>`:(d.l||[]).includes(r.id)?`<td class="l">L</td>`:`<td class="p">•</td>`; };
+  const cell=(r,i)=>{ const d=byDay[i]; if(!d) return `<td class="${new Date(ym+"-"+String(i).padStart(2,"0")+"T12:00").getDay()===0?"su":""}"></td>`; const xl=(d.x||{})[r.id], am=(d.am||{})[r.id]?"*":"", ab=xl?attAbbr(xl):""; return (d.a||[]).includes(r.id)?`<td class="a" title="${h(xl||"Absent")}${am?" (amended)":""}">${ab||"A"}${am}</td>`:(d.l||[]).includes(r.id)?`<td class="l" title="${h(xl||"Leave")}${am?" (amended)":""}">${ab||"L"}${am}</td>`:xl?`<td class="p" title="${h(xl)}${am?" (amended)":""}" style="font-weight:700">${ab}${am}</td>`:`<td class="p">•${am}</td>`; };
   const rows=R.map((r,k)=>{ const a=X.D.filter(d=>(d.a||[]).includes(r.id)).length, l=X.D.filter(d=>(d.l||[]).includes(r.id)).length, p=marked-a-l;
     return `<tr><td>${k+1}</td><td class="nm"><b>${h(r.name)}</b> <span class="mute">${h(r.admNo||"")}</span>${r.status!=="On roll"?` <span class="tag t-out">${h(r.status)}</span>`:""}</td>${Array.from({length:days},(_,i)=>cell(r,i+1)).join("")}<td><b>${p}</b></td><td>${a||""}</td><td>${l||""}</td><td>${marked?Math.round(p*100/marked)+"%":""}</td></tr>`; }).join("");
   const foot=`<tr><td></td><td class="nm"><b>Present that day</b></td>${Array.from({length:days},(_,i)=>{ const d=byDay[i+1]; return `<td>${d?`<b>${d.p??""}</b>`:""}</td>`; }).join("")}<td colspan="4"></td></tr>`;
@@ -5849,6 +5850,307 @@ Object.assign(EXTRA_ACT,{
 /* Setup → Lists & rules: see / remove the remembered category words */
 { const o=SETUP.lists2; SETUP.lists2=()=>{ const A=ST().catAlias||{}, K=Object.keys(A).sort(); return o()+`<div class="panel"><h2>🏷 Category words remembered from uploads</h2><p class="hint" style="margin-top:0">When a school's Excel writes a category in its own words (e.g. “Def Paid NCO”), the upload check lets you say which category it means; it is remembered here for all future uploads.</p>${K.length?`<table><tr><th>Word in the files</th><th>Means</th><th></th></tr>${K.map(k=>`<tr><td>${h(k)}</td><td>${h(A[k])}</td><td><button class="btn s r" data-act="ucatDel" data-k="${h(k)}">Remove</button></td></tr>`).join("")}</table>`:`<p class="mute">None yet.</p>`}</div>`; }; }
 Object.assign(EXTRA_ACT,{ ucatDel: async el => { const A={...(ST().catAlias||{})}; delete A[el.dataset.k]; await saveSettings({catAlias:A},"Removed."); fillRegion("stBody",true); } });
+
+/* =====================================================================
+   v4.48 — 📊 charts for the Dashboard and reports · two ready reports (Section-wise Pre/Jnr/Mid/Snr; Ready Reckoner) with / without Day Care
+   ===================================================================== */
+const WSHORT = {"Pre-school":"Pre","Junior":"Jnr","Middle":"Mid","Senior":"Snr"};
+const WORD4 = ["Pre-school","Junior","Middle","Senior"];
+/* classes of a school by section (wing), in class order */
+function wingClasses(code){ const out={}; for(const c of (S.schools[code]?.classes||[])){ const w=wingOfCl(code,c.cl)||"Senior"; (out[w] ||= []).push(c); } return out; }
+const RR_COLS = ["AFs","Civ","Def Paid","APEIs Teaching","APEIs Adm","FATA","COAS Youth","Army Shaheed","APS Shaheed","ISD","War Wounded","Spec Concession"];
+function rrDefCol(cat){ const s=String(cat); return /^civ/i.test(s)?"Civ":/def\s*paid/i.test(s)?"Def Paid":/apeis?\s*teach/i.test(s)?"APEIs Teaching":/apeis?\s*adm/i.test(s)?"APEIs Adm":/fata/i.test(s)?"FATA":/coas/i.test(s)?"COAS Youth":
+  /aps.*shaheed|shaheed.*aps/i.test(s)?"APS Shaheed":/shaheed|shuhada/i.test(s)?"Army Shaheed":/\bisd\b/i.test(s)?"ISD":/war\s*wound/i.test(s)?"War Wounded":/spec|concession/i.test(s)?"Spec Concession":"AFs"; }
+const rrColsOf = o => String(o.cols||RR_COLS.join("\n")).split("\n").map(x=>x.trim()).filter(Boolean);
+const rrColOf = (o,cat,cols) => { const v=o["m_"+norm(cat)]; return v&&cols.includes(v)?v:(cols.includes(rrDefCol(cat))?rrDefCol(cat):cols[0]); };
+BLOCKS.wingstr = { name:"Section-wise strength — Pre / Jnr / Mid / Snr, school wise (+ % share)", title:"", opts:{dc:true, pct:true, nameMode:"name"} };
+BLOCKS.rreck = { name:"Ready Reckoner — category groups by section, with teachers M / F", title:"", opts:{dc:true, dcCol:"APEIs Teaching", teachers:true, cols:RR_COLS.join("\n"), tch:"", nameMode:"name"} };
+BLOCKS.charts = { name:"📊 Charts (print / PDF)", title:"CHARTS", opts:{list:"strSchool,strShare,gender,wings,catGroups,sd"} };
+const sName = (code,o) => o.nameMode==="code"?code:(S.schools[code]?.name||code);
+BUILD.wingstr = function(b, x){ const o=b.opts, codes=x.codes, W=WORD4; const rows=[], T={}; let G=0;
+  const per=codes.map(code=>{ const wc=wingClasses(code), v={}; for(const w of W) v[w]=(wc[w]||[]).length?(wc[w]||[]).reduce((s,c)=>s+classStats(code,c).str,0):null;
+    if(o.dc){ const d=dcStr(code); if(d) v["Pre-school"]=(v["Pre-school"]||0)+d; } const t=W.reduce((s,w)=>s+(v[w]||0),0); G+=t; return {code,v,t}; });
+  for(const r of per){ for(const w of W) if(r.v[w]!=null) T[w]=(T[w]||0)+r.v[w];
+    rows.push({c:[sName(r.code,o),...W.map(w=>r.v[w]==null?{v:"-",x:""}:num(r.v[w],"n")),num(r.t,"n"),...(o.pct?[{v:G?(r.t/Math.max(1,G)*100).toFixed(1)+"%":"–"}]:[])]}); }
+  for(const [i,r] of per.entries()) if(o.pct) rows[i].c[rows[i].c.length-1]={v:(r.t/Math.max(1,G)*100).toFixed(1)+"%",x:r.t/Math.max(1,G),z:"0.0%"};
+  rows.push({cls:"tot",c:["Combined Total",...W.map(w=>num(T[w]||0,"n")),num(G,"n"),...(o.pct?[{v:"100%",x:1,z:"0%"}]:[])]});
+  return [tbl(b.title||`SECTION WISE STRENGTH ${o.dc?"INCL":"EXCL"} DAY CARE`,["Institution",...W.map(w=>WSHORT[w]),"Total Strength",...(o.pct?["% Share"]:[])],rows)]; };
+BUILD.rreck = function(b, x){ const o=b.opts, codes=x.codes, cols=rrColsOf(o), C=cats(); const rows=[], GT=Object.fromEntries(cols.map(k=>[k,0])); let GTot=0, GM=0, GF=0, ser=0;
+  const SC=Object.fromEntries((x.staffC||[]).map(d=>[d.id,d])), man={}; for(const l of String(o.tch||"").split("\n")){ const m=l.match(/^\s*([^:=]+)\s*[:=]\s*(\d+)\s*[\/,\s]\s*(\d+)/); if(m) man[norm(m[1])]=[+m[2],+m[3]]; }
+  for(const code of codes){ const wc=wingClasses(code), W=WORD4.filter(w=>(wc[w]||[]).length||(w==="Pre-school"&&o.dc&&dcStr(code))); if(!W.length) continue; ser++;
+    const sv=W.map(w=>{ const v=Object.fromEntries(cols.map(k=>[k,0])); for(const c of (wc[w]||[])){ const st=classStats(code,c); for(const [cat,n] of Object.entries(st.cats||{})) v[rrColOf(o,cat,cols)]+=n; }
+      if(w==="Pre-school"&&o.dc){ const d=dcStr(code); if(d){ const col=cols.includes(o.dcCol)?o.dcCol:cols[0]; v[col]+=d; } }
+      const L=(wc[w]||[]).map(c=>c.cl), first=w==="Pre-school"&&o.dc&&dcStr(code)?"Day Care":L[0], last=L.at(-1)||""; return {w,v,range:first&&last&&first!==last?`${first} - ${last}`:(first||last)}; });
+    const tot=sv.reduce((s,r)=>s+cols.reduce((a,k)=>a+r.v[k],0),0); GTot+=tot;
+    const sc=SC[code], mm=man[norm(code)]||man[norm(S.schools[code]?.name||"")], tm=sc&&(sc.tm||sc.tf)?sc.tm:mm?mm[0]:null, tf=sc&&(sc.tm||sc.tf)?sc.tf:mm?mm[1]:null; if(tm!=null){ GM+=tm; GF+=tf; }
+    sv.forEach((r,i)=>{ for(const k of cols) GT[k]+=r.v[k];
+      rows.push({cls:i?"":"grp1",c:[i?"":String(ser), i?"":sName(code,o), WSHORT[r.w]||r.w, r.range, ...cols.map(k=>num(r.v[k],"n")), i?"":num(tot,"n"), ...(o.teachers?[i?"":tm==null?"":num(tm,"n"), i?"":tf==null?"":num(tf,"n")]:[])]}); }); }
+  rows.push({cls:"tot",c:["Total","","","",...cols.map(k=>num(GT[k],"n")),num(GTot,"n"),...(o.teachers?[num(GM,"n"),num(GF,"n")]:[])]});
+  const head=["Ser","Instns","Section","Classes",...cols,"Total",...(o.teachers?["Teachers M","Teachers F"]:[])];
+  return [tbl(b.title||`STUDENT STR ${o.dc?"INCL":"EXCL"} DAYCARE`,head,rows)]; };
+/* the options of the two reports */
+{ const o=optHtml; optHtml=function(b,i){ const O=b.opts, P=`b:${i}:opt:`;
+  if(b.key==="wingstr") return `${ck(P+"dc",O.dc,"Include Day Care (added to Pre)")} ${ck(P+"pct",O.pct,"% share column")}<div class="f"><label>School shown as</label><select data-rp="${P}nameMode"><option value="name" ${O.nameMode!=="code"?"selected":""}>Full name</option><option value="code" ${O.nameMode==="code"?"selected":""}>Code</option></select></div><p class="hint" style="margin:0">Sections follow the classes: Pre = EYS / PG–Pre-I, Jnr = I–III, Mid = IV–VIII, Snr = IX–XII, O / A levels.</p>`;
+  if(b.key==="rreck"){ const cols=rrColsOf(O); return `${ck(P+"dc",O.dc,"Include Day Care (in the Pre row)")} ${ck(P+"teachers",O.teachers,"Teachers M / F columns")}
+    <div class="f"><label>Day Care children counted under</label><select data-rp="${P}dcCol">${cols.map(k=>`<option ${k===O.dcCol?"selected":""}>${h(k)}</option>`).join("")}</select></div>
+    <div class="f"><label>Columns (one per line, in order)</label><textarea rows="5" data-rp="${P}cols">${h(cols.join("\n"))}</textarea></div>
+    <details><summary>Which category goes in which column</summary><div style="max-height:260px;overflow:auto">${cats().map((c,j)=>`<div class="f" style="margin:2px 0"><label class="mini">${j+1}. ${h(c)}</label><select data-rp="${P}m_${norm(c)}">${cols.map(k=>`<option ${k===rrColOf(O,c,cols)?"selected":""}>${h(k)}</option>`).join("")}</select></div>`).join("")}</div></details>
+    <div class="f"><label>Teachers if the Staff Portal is not filled yet — one school per line, e.g. <code>BC: 50/63</code> (male/female)</label><textarea rows="3" data-rp="${P}tch">${h(O.tch||"")}</textarea></div>
+    <div class="f"><label>School shown as</label><select data-rp="${P}nameMode"><option value="name" ${O.nameMode!=="code"?"selected":""}>Full name</option><option value="code" ${O.nameMode==="code"?"selected":""}>Code</option></select></div>`; }
+  if(b.key==="charts") return `<div class="mini" style="margin:4px 0 2px">Charts to print:</div><div class="cols">${CHARTS.map(c=>ck(P+"c_"+c.k,(","+O.list+",").includes(","+c.k+",")&&O["c_"+c.k]!==false||O["c_"+c.k]===true,h(c.t))).join("")}</div>`;
+  return o(b,i); }; }
+/* ready-made presets: with and without Day Care */
+{ const o=defaultPresets; defaultPresets=function(){ const L=o(), P=L[0], mk=(id,name,title,blocks,extra)=>({...clone(P),id,name,title,subtitle:"",blocks,...extra});
+  return [...L,
+    mk("secwise_dc","Section-wise strength (Pre/Jnr/Mid/Snr) — incl Day Care","SECTION WISE STRENGTH - APEIs PSC",[{key:"wingstr",on:true,opts:{dc:true}}],{orientation:"portrait",paper:"A4",font:12,fit:false,flow:false}),
+    mk("secwise","Section-wise strength (Pre/Jnr/Mid/Snr) — without Day Care","SECTION WISE STRENGTH - APEIs PSC",[{key:"wingstr",on:true,opts:{dc:false}}],{orientation:"portrait",paper:"A4",font:12,fit:false,flow:false}),
+    mk("rreck_dc","Ready Reckoner — incl Day Care","READY RECKONER - APEIs PSC",[{key:"rreck",on:true,opts:{dc:true}}],{orientation:"landscape",paper:"A4",font:10,fit:true,flow:false}),
+    mk("rreck","Ready Reckoner — without Day Care","READY RECKONER - APEIs PSC",[{key:"rreck",on:true,opts:{dc:false}}],{orientation:"landscape",paper:"A4",font:10,fit:true,flow:false}),
+    mk("charts","Charts — strength, sections, categories","CHARTS - APEIs PSC",[{key:"charts",on:true}],{orientation:"portrait",paper:"A4",font:11}) ]; }; }
+
+/* ---------- 📊 charts (drawn as pictures, so they print and save as PDF) ---------- */
+const CH_C=["#1e3a8a","#c9a227","#0f766e","#b91c1c","#7c3aed","#ea580c","#0891b2","#65a30d","#db2777","#475569","#a16207","#4f46e5","#059669","#9333ea","#dc2626","#0284c7"];
+const esc = s => String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function svgPie(items){ if(!items.some(x=>x.v>0)) return `<p class="mute" style="padding:30px 0;text-align:center">No figures yet.</p>`; const T=items.reduce((s,x)=>s+Math.max(0,x.v),0)||1, R=80, cx=95, cy=95; let a=-Math.PI/2, paths="";
+  items.forEach((x,i)=>{ const f=Math.max(0,x.v)/T; if(!f) return; const a2=a+f*2*Math.PI, l=f>0.5?1:0, c=x.c||CH_C[i%CH_C.length];
+    paths+= f>=0.9999?`<circle cx="${cx}" cy="${cy}" r="${R}" fill="${c}"/>`:`<path d="M${cx},${cy} L${cx+R*Math.cos(a)},${cy+R*Math.sin(a)} A${R},${R} 0 ${l} 1 ${cx+R*Math.cos(a2)},${cy+R*Math.sin(a2)} Z" fill="${c}" stroke="#fff" stroke-width="1.5"><title>${esc(x.l)}: ${nf(x.v)} (${(f*100).toFixed(1)}%)</title></path>`; a=a2; });
+  const leg=items.map((x,i)=>`<g transform="translate(205,${14+i*20})"><rect width="12" height="12" rx="2" fill="${x.c||CH_C[i%CH_C.length]}"/><text x="18" y="10.5" font-size="12">${esc(x.l)} — <tspan font-weight="700">${nf(x.v)}</tspan> (${(Math.max(0,x.v)/T*100).toFixed(1)}%)</text></g>`).join("");
+  return `<svg viewBox="0 0 470 ${Math.max(195,24+items.length*20)}" width="100%" style="max-width:520px" font-family="system-ui,Segoe UI,Arial"><circle cx="${cx}" cy="${cy}" r="${R}" fill="#f1f5f9"/>${paths}<circle cx="${cx}" cy="${cy}" r="38" fill="#fff"/><text x="${cx}" y="${cy-2}" text-anchor="middle" font-size="16" font-weight="800">${nf(T)}</text><text x="${cx}" y="${cy+14}" text-anchor="middle" font-size="10" fill="#64748b">total</text>${leg}</svg>`; }
+function svgBars(rows, series, o={}){ /* rows: [{l, v:[..]}]; series: [{n, c}] */ const S2=series.length, bh=S2>1?11:16, gap=8, lw=Math.min(150,Math.max(...rows.map(r=>String(r.l).length))*7+8), W=470, vw=W-lw-60;
+  const vals=rows.flatMap(r=>r.v), signed=vals.some(v=>v<0), nmx=Math.max(0,...vals.map(v=>-v)), pmx=Math.max(0,...vals), mx=Math.max(1,nmx+pmx), m=signed?40:0, zero=lw+m+(signed?nmx/mx*(vw-2*m):0), sc=(vw-(signed?2*m:0))/mx; let y=S2>1?22:6, out="";
+  if(S2>1) out+=series.map((s,i)=>`<g transform="translate(${lw+i*110},4)"><rect width="10" height="10" fill="${s.c}"/><text x="14" y="9" font-size="11">${esc(s.n)}</text></g>`).join("");
+  for(const r of rows){ out+=`<text x="${lw-6}" y="${y+(S2*bh)/2+4}" text-anchor="end" font-size="11.5">${esc(r.l)}</text>`;
+    r.v.forEach((v,i)=>{ const w=Math.abs(v)*sc, x0=v<0?zero-w:zero; out+=`<rect x="${x0}" y="${y+i*bh}" width="${Math.max(w,v?1:0)}" height="${bh-2}" rx="2" fill="${(v<0&&o.negC)||series[i].c}"><title>${esc(r.l)} — ${esc(series[i].n)}: ${o.pct?v.toFixed(1)+"%":nf(v)}</title></rect><text x="${v<0?x0-3:x0+w+3}" y="${y+i*bh+bh-4}" font-size="10.5" text-anchor="${v<0?"end":"start"}" fill="#334155">${o.pct?v.toFixed(0)+"%":(signed&&v>0?"+":"")+nf(v)}</text>`; });
+    y+=S2*bh+gap; }
+  if(signed) out+=`<line x1="${zero}" y1="${S2>1?18:2}" x2="${zero}" y2="${y}" stroke="#94a3b8"/>`;
+  return `<svg viewBox="0 0 ${W} ${y+4}" width="100%" style="max-width:560px" font-family="system-ui,Segoe UI,Arial">${out}</svg>`; }
+function svgLine(pts){ if(pts.length<2) return `<p class="mute">Not enough days recorded yet.</p>`; const W=470, H=180, pad=34, xs=pts.map((_,i)=>i), ys=pts.map(p=>p.v), mn=Math.min(...ys), mx=Math.max(...ys), rg=Math.max(1,mx-mn);
+  const X=i=>pad+i*(W-pad-10)/(pts.length-1), Y=v=>H-20-(v-mn)/rg*(H-40); const d=pts.map((p,i)=>`${i?"L":"M"}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:560px" font-family="system-ui,Segoe UI,Arial"><path d="${d}" fill="none" stroke="#1e3a8a" stroke-width="2.5"/>${pts.map((p,i)=>`<circle cx="${X(i)}" cy="${Y(p.v)}" r="2.6" fill="#c9a227"><title>${esc(p.l)}: ${nf(p.v)}</title></circle>`).join("")}
+   <text x="4" y="${Y(mx)+4}" font-size="10">${nf(mx)}</text><text x="4" y="${Y(mn)+4}" font-size="10">${nf(mn)}</text><text x="${X(0)}" y="${H-4}" font-size="10">${esc(pts[0].l)}</text><text x="${X(pts.length-1)}" y="${H-4}" font-size="10" text-anchor="end">${esc(pts.at(-1).l)}</text></svg>`; }
+const chCodes = () => schoolList().filter(s=>!mySchool()||s.code===mySchool()).map(s=>s.code);
+const CHARTS = [
+  {k:"strSchool",t:"Strength and seats by school",pie:false,d:()=>({bars:chCodes().map(c=>{ const s=schoolStats(c); return {l:c,v:[s.str,s.auth]}; }),series:[{n:L("str"),c:"#1e3a8a"},{n:L("auth"),c:"#c9a227"}]})},
+  {k:"strShare",t:"Share of strength by school",pie:true,d:()=>({items:chCodes().map(c=>({l:c,v:schoolStats(c).str}))})},
+  {k:"gender",t:"Girls and boys",pie:true,d:()=>{ const A=addUp(chCodes().map(c=>schoolStats(c))); return {items:[{l:L("g"),v:A.g,c:"#db2777"},{l:L("b"),v:A.b,c:"#1d4ed8"}]}; }},
+  {k:"sd",t:"Surplus / deficit by school",pie:false,d:()=>({bars:chCodes().map(c=>({l:c,v:[schoolStats(c).sd]})),series:[{n:L("sd"),c:"#0f766e"}],o:{negC:"#b91c1c"}})},
+  {k:"wings",t:"Strength by section — Pre / Jnr / Mid / Snr",pie:true,d:()=>{ const t={}; for(const c of chCodes()){ const wc=wingClasses(c); for(const w of WORD4) t[w]=(t[w]||0)+(wc[w]||[]).reduce((s,x)=>s+classStats(c,x).str,0); } return {items:WORD4.map(w=>({l:WSHORT[w],v:t[w]||0}))}; }},
+  {k:"catGroups",t:"Category groups",pie:true,d:()=>{ const T=catTotals(chCodes()), G=catGroups(); const inG=new Set(G.flatMap(g=>g.cats)); const it=G.map(g=>({l:g.name,v:g.cats.reduce((s,k)=>s+(T[k]||0),0)})); const oth=Object.entries(T).filter(([k])=>!inG.has(k)).reduce((s,[,v])=>s+v,0); if(oth) it.push({l:"Others",v:oth}); return {items:it.filter(x=>x.v)}; }},
+  {k:"catTop",t:"Categories — the 12 largest",pie:false,d:()=>{ const T=catTotals(chCodes()); return {bars:Object.entries(T).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k,v])=>({l:(catNo(k)?catNo(k)+". ":"")+String(k).slice(0,22),v:[v]})),series:[{n:"Students",c:"#7c3aed"}]}; }},
+  {k:"wait",t:"Waiting list by school",pie:false,d:()=>({bars:chCodes().map(c=>({l:c,v:[schoolStats(c).wait]})),series:[{n:L("w"),c:"#ea580c"}]})},
+  {k:"offer",t:"Offered — awaiting joining, by school",pie:false,d:()=>({bars:chCodes().map(c=>({l:c,v:[offers([c]).length]})),series:[{n:"Offered",c:"#0891b2"}]})},
+  {k:"move",t:"Admissions and withdrawals (since the daily cutoff)",pie:false,d:()=>{ const w=periodWin(ST().defaultPeriod||"cutoff"); return {bars:chCodes().map(c=>{ const m=moveCounts(c,S.recentTx,w); return {l:c,v:[m.in,m.out]}; }),series:[{n:"In",c:"#16a34a"},{n:"Out",c:"#b91c1c"}]}; }},
+  {k:"att",t:"Attendance today — % present",pie:false,d:()=>{ const X=S.attT, D=X?.D||[]; return {bars:chCodes().map(c=>{ const t=attSum(D.filter(d=>d.school===c)); return {l:c,v:[t.n?t.p*100/t.n:0]}; }),series:[{n:"% present",c:"#16a34a"}],o:{pct:true}}; }},
+  {k:"dc",t:"Day care — children and places",pie:false,d:()=>({bars:dcSchools().filter(s=>chCodes().includes(s.code)).map(s=>({l:s.code,v:[dcStr(s.code),Number(dcOf(s.code).cap)||0]})),series:[{n:"Children",c:"#65a30d"},{n:"Places",c:"#c9a227"}]})},
+  {k:"bank",t:"Data bank — % of strength entered",pie:false,d:()=>({bars:chCodes().map(c=>{ const s=schoolStats(c), n=idxAll().filter(r=>r.school===c&&r.status==="On roll").length; return {l:c,v:[s.str?n*100/s.str:0]}; }),series:[{n:"% entered",c:"#4f46e5"}],o:{pct:true}})},
+  {k:"trend",t:"Total strength — last 60 days",pie:false,line:true,d:()=>({pts:(S.snapshots||[]).slice(-60).map(s=>({l:fmtD(Date.parse(s.day+"T12:00")).slice(0,6),v:chCodes().reduce((a,c)=>a+(s.d?.[c]?.str||0),0)})).filter(p=>p.v)})},
+];
+for(const c of CHARTS) if(["strSchool","move","dc","att","bank"].includes(c.k)) c.noPie=true;
+const chType = k => { try{ return localStorage.getItem("apeis_ch_"+k)||""; }catch(e){ return ""; } };
+const chHidden = () => { try{ return JSON.parse(localStorage.getItem("apeis_ch_hide")||"[]"); }catch(e){ return []; } };
+function chartSvg(c){ try{ const d=c.d(); if(c.line) return svgLine(d.pts); const asPie=!c.noPie&&(chType(c.k)||(c.pie?"pie":"bar"))==="pie";
+    if(asPie){ const items=d.items||d.bars.map(r=>({l:r.l,v:r.v[0]})); return svgPie(items); } const bars=d.bars||d.items.map((x,i)=>({l:x.l,v:[x.v]})); const series=d.series||[{n:c.t,c:"#1e3a8a"}]; return svgBars(bars,series,d.o||{}); }catch(e){ return `<p class="mute">Not available: ${h(e.message)}</p>`; } }
+function chartsPanel(){ let on=false; try{ on=localStorage.getItem("apeis_charts")==="1"; }catch(e){} const hid=new Set(chHidden());
+  const bar=`<div class="pills" style="margin:10px 0 0;gap:6px"><button class="btn s ${on?"p":""}" data-act="chToggle">📊 ${on?"Hide charts":"Show charts"}</button>${on?`<button class="btn s" data-act="chPick">⚙ Choose charts</button><button class="btn s" data-act="go" data-id="reports" data-p="preset=charts">🖨 Print charts</button>`:""}</div>`;
+  if(!on) return bar;
+  return bar+`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px;margin-top:10px">${CHARTS.filter(c=>!hid.has(c.k)).map(c=>`<div class="panel" style="margin:0;padding:12px"><div class="ph" style="margin-bottom:6px"><h3 style="margin:0;font-size:14.5px">${h(c.t)}</h3>${c.line||c.noPie?"":`<div class="pills"><button class="btn s ${(chType(c.k)||(c.pie?"pie":"bar"))==="pie"?"p":""}" data-act="chType" data-k="${c.k}" data-t="pie" title="Show as a pie">Pie</button><button class="btn s ${(chType(c.k)||(c.pie?"pie":"bar"))==="bar"?"p":""}" data-act="chType" data-k="${c.k}" data-t="bar" title="Show as bars">Bars</button></div>`}</div>${chartSvg(c)}</div>`).join("")}</div>`; }
+{ const o=VIEWS.dash.regions.dKpi; VIEWS.dash.regions.dKpi=(...a)=>o(...a)+chartsPanel(); }
+Object.assign(EXTRA_ACT,{
+  chToggle: () => { try{ localStorage.setItem("apeis_charts",localStorage.getItem("apeis_charts")==="1"?"0":"1"); }catch(e){} fillRegion("dKpi",true); },
+  chType: el => { try{ localStorage.setItem("apeis_ch_"+el.dataset.k,el.dataset.t); }catch(e){} fillRegion("dKpi",true); },
+  chPick: () => { const hid=new Set(chHidden()); modal(`<h3>⚙ Charts on my Dashboard</h3><div class="cols">${CHARTS.map(c=>`<label class="ck"><input type="checkbox" class="chk1" value="${c.k}" ${hid.has(c.k)?"":"checked"}> ${h(c.t)}</label>`).join("")}</div><p class="hint">Your choice, on this device. Pie / Bars on each chart switches the drawing.</p><div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" data-act="chPickSave">Save</button></div>`); },
+  chPickSave: () => { const hide=[...document.querySelectorAll(".chk1")].filter(x=>!x.checked).map(x=>x.value); try{ localStorage.setItem("apeis_ch_hide",JSON.stringify(hide)); }catch(e){} closeModal(); fillRegion("dKpi",true); },
+});
+/* charts in a printed report */
+BUILD.charts = function(b){ const O=b.opts, on=c=>O["c_"+c.k]===true||(O["c_"+c.k]!==false&&(","+O.list+",").includes(","+c.k+","));
+  return CHARTS.filter(on).map(c=>({t:"chart",title:c.t,svg:chartSvg(c)})); };
+
+/* ---------- "Not categorised": show the students, not only the class totals ---------- */
+const badCat = r => !r.cat || !cats().includes(r.cat);
+{ const o=nocatHtml; nocatHtml=function(codes){ const x=o(codes), R=canSeeStudents()?idxAll().filter(r=>codes.includes(r.school)&&r.status==="On roll"&&badCat(r)):[], p=S.params;
+  const by={}; for(const r of R){ const k=r.school+"|"+r.cl; by[k]=(by[k]||0)+1; }
+  let y=x.replace(/<th class="n">Not categorised<\/th><\/tr>/,`<th class="n">Not categorised</th><th class="n">Students in the data bank without a valid category</th></tr>`)
+     .replace(/(<tr class="click" data-act="go" data-id="drill" data-p="[^"]*school=([^&"]+)&amp;cl=([^"]+)"[\s\S]*?)<\/tr>/g,(m,pre,sc,cl)=>{ const n=by[decodeURIComponent(sc)+"|"+decodeURIComponent(cl.replace(/&amp;/g,"&"))]||0; return `${pre}<td class="n">${n?`<b class="dn" data-act="setP" data-p="${h(qs({nclist:decodeURIComponent(sc)+"|"+decodeURIComponent(cl)}))}">${n}</b>`:`<span class="mute">0</span>`}</td></tr>`; });
+  const L2=p.nclist?R.filter(r=>p.nclist==="ALL"||(r.school+"|"+r.cl)===p.nclist):[];
+  const list=canSeeStudents()?`<div style="margin-top:10px"><b>${R.length} student${R.length===1?"":"s"} on roll in the data bank have no category, or a category not in the list.</b> ${R.length?`<button class="btn s ${p.nclist==="ALL"?"p":""}" data-act="setP" data-p="nclist=ALL">See all ${R.length}</button>`:""}
+    ${L2.length?`<div class="scroll" style="margin-top:6px;max-height:420px"><table><tr><th>#</th><th>School</th><th>Class – Sec</th><th>Adm No</th><th>Name</th><th>Father</th><th>Category as written</th></tr>${L2.map((r,i)=>`<tr class="click" data-act="openStu" data-id="${h(r.id)}"><td class="mute">${i+1}</td><td>${h(r.school)}</td><td>${h(r.cl)}-${h(r.sec)}</td><td>${h(r.admNo||"")}</td><td><b>${h(r.name)}</b></td><td>${h(r.father||"")}</td><td class="neg">${h(r.cat||"(blank)")}</td></tr>`).join("")}</table></div><p class="hint">Click a student to open the record and choose the category.</p>`:""}
+    <p class="hint">If a class shows a difference but <b>no</b> students here, the difference is in the <b>figures</b>, not in the student records: an admission or withdrawal was entered without a category, or the category sheet was loaded with a different total. Correct the figures in <b>Setup → Category figures</b>${isSA()?", or use 🔧 Check &amp; repair":""}.</p></div>`:"";
+  return y.replace(/<\/div>$/,list+"</div>"); }; }
+{ const o=EXTRA_ACT.setP||null; }
+
+/* =====================================================================
+   v4.49 — 🚫 page / portal access per person or in bulk · 👋 teacher left → report & replace (history stays with the class)
+   · 📢 announcements for teachers / section heads / sections · ✎ attendance amendments with remarks and more disposals · 📒 attendance log · uploads for any period
+   ===================================================================== */
+/* ---------- attendance disposals (Setup → Lists & rules) ---------- */
+const ATT_D = ["Present|P","Absent|A","Leave|L","Sick leave|L","Sports duty|P","Official duty|P","Late arrival|P","Half day|P","Short leave|L"];
+LISTS.attd = ["📋 Attendance — what can be marked (Name|P = counts present, |A = absent, |L = leave)", ATT_D]; LIST_DEF.attd=[...ATT_D];
+const attDisp = () => ATT_D.map(x=>{ const [n,k]=x.split("|").map(s=>s.trim()); return {n, k:(k||"A").toUpperCase()[0]}; }).filter(x=>x.n);
+const attKind = lab => lab==="A"?"A":lab==="L"?"L":(attDisp().find(x=>x.n===lab)?.k || (/absent/i.test(lab)?"A":/leave/i.test(lab)?"L":"P"));
+const attAbbr = lab => lab==="A"?"A":lab==="L"?"L":String(lab).split(/\s+/).map(w=>w[0]).join("").toUpperCase().slice(0,2);
+const attLab = st => !st?"Present":st==="A"?"Absent":st==="L"?"Leave":st;
+const isHeadU = (u=me()) => u.role==="principal"&&/head/i.test(u.appt||"");
+const canAmend = (code, cl) => isSA()||role()==="hq"||(role()==="principal"&&mySchool()===code&&(!isHeadU()||!wingOfUser(me())||wingOfUser(me())==="Whole school / office"||wingOfCl(code,cl)===wingOfUser(me())));
+/* loading keeps every disposal and every amendment */
+attLoad = async function(code,cl,sec,day){ const key=[code,cl,sec,day].join("|"); if(S.am?.key===key) return; S.am={key,code,cl,sec,day,loading:1,st:{}};
+  try{ const [R,doc]=await Promise.all([attStudents(code,cl,sec), DB.getDoc("att",attId(code,cl,sec,day)).catch(()=>null)]); if(S.am.key!==key) return;
+    const ids=new Set([...(doc?.a||[]),...(doc?.l||[]),...Object.keys(doc?.x||{})]); S.am.rows=R.filter(r=>r.status==="On roll"||ids.has(r.id));
+    for(const i of doc?.a||[]) S.am.st[i]="A"; for(const i of doc?.l||[]) S.am.st[i]="L"; for(const [i,lab] of Object.entries(doc?.x||{})) S.am.st[i]=lab;
+    S.am.doc=doc||null; S.am.saved=doc?{by:doc.by,atMs:doc.atMs}:null; }catch(e){ S.am.err=e.message; }
+  S.am.loading=0; attRedraw(); };
+const attCnt2 = () => { const A=S.am, n=A.rows.length; let a=0,l=0; for(const r of A.rows){ const k=A.st[r.id]?attKind(A.st[r.id]):"P"; if(k==="A") a++; else if(k==="L") l++; }
+  return `<span style="background:#dcfce7;color:#166534">Present ${n-a-l}</span><span style="background:#fee2e2;color:#991b1b">Absent ${a}</span>${l?`<span style="background:#fef3c7;color:#92400e">Leave ${l}</span>`:""}<span class="mute">of ${n}</span>`; };
+const rowCls = st => { if(!st) return ""; const k=attKind(st); return k==="A"?"ab":k==="L"?"lv":"pd"; };
+document.head.insertAdjacentHTML("beforeend",`<style>.attRow.pd{background:#eff6ff;border-color:#93c5fd}.attRow.pd i{background:#2563eb;color:#fff}.attRow.lock{opacity:.85;cursor:not-allowed}.attRow .amt{display:block;font-size:11px;color:#7c2d12;font-weight:600}</style>`);
+attMarkHtml = function(){ const A=S.am; if(!A||A.loading) return `<div class="empty">Loading the class list…</div>`; if(A.err) return `<div class="empty">Could not load the class: ${h(A.err)}</div>`;
+  const today=isoDay(Date.now()), sun=new Date(A.day+"T12:00").getDay()===0, AM=A.doc?.am||{};
+  return `<div class="pills" style="align-items:center;gap:8px;flex-wrap:wrap"><b>${h(A.code)} · Class ${h(A.cl)}-${h(A.sec)}</b><input type="date" class="in" style="width:auto" data-chg="setPsel" data-k="d" value="${A.day}" min="${attMinDay()}" max="${today}"><span class="attCnt" id="attCnt">${attCnt2()}</span></div>
+   ${sun?`<p class="note" style="border-color:#f59e0b">This day is a Sunday.</p>`:""}
+   ${A.saved?`<p class="note" style="border-color:#16a34a">✓ Saved by ${h(A.saved.by||"")} at ${h(fmtDT(A.saved.atMs))}. You can still change it and save again.</p>`:`<p class="note" style="border-color:#f59e0b">Not marked yet for ${h(fmtD(Date.parse(A.day+"T12:00")))}.</p>`}
+   <p class="hint" style="margin:4px 0">Everyone starts as <b>present (P)</b>. Tap a name once for <b>absent (A)</b>, twice for <b>leave (L)</b>, three times for present again — then press <b>Save</b>.${Object.keys(AM).length?" Children marked <b>amended</b> were changed by the section head / principal and stay as they set them.":""}</p>
+   ${A.rows.length?`<div class="attList">${A.rows.map((r,i)=>{ const st=A.st[r.id], am=AM[r.id]; return `<button type="button" class="attRow ${rowCls(st)} ${am?"lock":""}" data-act="attTap" data-id="${h(r.id)}"><span class="mute">${i+1}</span><b>${h(r.name)}<br><span class="mini mute" style="font-weight:400">${h(r.admNo||"")}${r.father?" · "+h(r.father):""}</span>${am?`<span class="amt">✎ ${h(attLab(st))} — amended by ${h(am.byName||"")}${am.remark?": "+h(am.remark):""}</span>`:st&&st!=="A"&&st!=="L"?`<span class="amt">${h(st)}</span>`:""}</b><i>${st?attAbbr(st):"P"}</i></button>`; }).join("")}</div>
+   <div class="attBar"><span class="mini mute" id="attDirty"></span><button class="btn" data-act="attAllP">All present</button><button class="btn p" data-act="attSave">💾 Save</button></div>`
+   :`<div class="empty">No students on roll in ${h(A.cl)}-${h(A.sec)} in the portal. The school clerk adds them in Students.</div>`}`; };
+const attLogW = (A, extra) => ({col:"attLog",id:newId(),data:{school:A.code,cl:A.cl,sec:A.sec,day:A.day,ym:A.day.slice(0,7),by:me().uid,byName:me().name||"",byRole:role(),atMs:Date.now(),...extra}});
+function attDocFrom(A, am){ const a=[],l=[],x={}; for(const r of A.rows){ const st=A.st[r.id]; if(!st) continue; const k=attKind(st); if(k==="A") a.push(r.id); else if(k==="L") l.push(r.id); if(st!=="A"&&st!=="L") x[r.id]=st; }
+  return {school:A.code,cl:A.cl,sec:A.sec,day:A.day,ym:A.day.slice(0,7),a,l,x,am:am||A.doc?.am||{},n:A.rows.length,p:A.rows.length-a.length-l.length}; }
+Object.assign(EXTRA_ACT,{
+  attTap: el => { const A=S.am; if(!A) return; const id=el.dataset.id; if(A.doc?.am?.[id]) return toast("Changed by the section head / principal — ask them to amend it again.",true);
+    const cur=A.st[id], nx=!cur?"A":cur==="A"?"L":undefined; if(nx) A.st[id]=nx; else delete A.st[id];
+    el.className="attRow "+rowCls(nx); el.querySelector("i").textContent=nx?attAbbr(nx):"P"; const t=el.querySelector(".amt"); if(t) t.remove(); $("#attCnt").innerHTML=attCnt2(); A.dirty=true; const dd=$("#attDirty"); if(dd) dd.textContent="Not saved yet"; },
+  attAllP: () => { const A=S.am; if(!A) return; const AM=A.doc?.am||{}; for(const k of Object.keys(A.st)) if(!AM[k]) delete A.st[k]; A.dirty=true; attRedraw(); },
+  attSave: async el => { const A=S.am; if(!A||el.disabled) return; el.disabled=true; const d={...attDocFrom(A),by:me().name||"",byUid:me().uid,byRole:role(),atMs:Date.now()};
+    try{ await DB.apply({set:[{col:"att",id:attId(A.code,A.cl,A.sec,A.day),data:d}],upd:[],inc:[],noIdx:true}); }catch(e){ el.disabled=false; return toast("Not saved — "+e.message,true); }
+    DB.apply({set:[attLogW(A,{kind:"mark",n:d.n,p:d.p,ab:d.a.length,lv:d.l.length,text:A.saved?"Marked again":"Marked"})],upd:[],inc:[],noIdx:true},true).catch(()=>{});
+    A.doc={...(A.doc||{}),...d}; A.saved={by:d.by,atMs:d.atMs}; A.dirty=false; S.ar=null; if(S.attT) S.attT.at=0; toast(`Attendance saved — present ${d.p}, absent ${d.a.length}${d.l.length?`, leave ${d.l.length}`:""}.`); attRedraw(); },
+});
+/* ✎ amend: section heads (their section), principals (whole school), DQ and SA — a reason for every change; kept in the attendance log */
+function attAmendHtml(){ const A=S.am; if(!A||A.loading) return `<div class="empty">Loading the class list…</div>`; if(A.err) return `<div class="empty">${h(A.err)}</div>`;
+  if(!canAmend(A.code,A.cl)) return `<p class="mute">You can amend attendance only for ${isHeadU()?"your own section":"your own school"}.</p>`;
+  const D=attDisp(), AM=A.doc?.am||{};
+  return `<div class="pills" style="align-items:center;gap:8px;flex-wrap:wrap"><b>${h(A.code)} · Class ${h(A.cl)}-${h(A.sec)}</b><input type="date" class="in" style="width:auto" data-chg="setPsel" data-k="d" value="${A.day}" max="${isoDay(Date.now())}"><span class="attCnt" id="attCnt">${attCnt2()}</span></div>
+   ${A.saved?`<p class="hint">Marked by ${h(A.saved.by||"")} at ${h(fmtDT(A.saved.atMs))}.</p>`:`<p class="note" style="border-color:#f59e0b">Not marked yet for this day — what you save becomes the day's attendance.</p>`}
+   <p class="hint" style="margin:4px 0">Change what is needed and write the reason for each change. Every amendment is kept in <b>📒 Attendance log</b>, and the class teacher sees it.</p>
+   <div class="scroll"><table><tr><th>#</th><th>Name</th><th>Adm No</th><th>Now</th><th>Change to</th><th>Reason / remarks</th></tr>${A.rows.map((r,i)=>{ const st=A.st[r.id], cur=attLab(st), am=AM[r.id];
+     return `<tr><td class="mute">${i+1}</td><td><b>${h(r.name)}</b>${am?`<div class="mini" style="color:#7c2d12">✎ ${h(am.byName||"")}: ${h(am.remark||"")}</div>`:""}</td><td>${h(r.admNo||"")}</td><td><span class="tag" style="background:${attKind(st||"")==="A"?"#fee2e2":attKind(st||"")==="L"?"#fef3c7":"#dcfce7"}">${h(cur)}</span></td>
+       <td><select class="in" style="width:auto" data-amd="${h(r.id)}">${D.map(x=>`<option ${x.n===cur?"selected":""}>${h(x.n)}</option>`).join("")}</select></td><td><input class="in" data-amr="${h(r.id)}" placeholder="needed if changed" style="min-width:200px"></td></tr>`; }).join("")}</table></div>
+   <div class="attBar"><button class="btn p" data-act="attAmendSave">💾 Save amendments</button></div>`; }
+Object.assign(EXTRA_ACT,{ attAmendSave: async el => { const A=S.am; if(!A||el.disabled) return; const AM={...(A.doc?.am||{})}, logs=[]; let miss=0;
+  for(const s of document.querySelectorAll("[data-amd]")){ const id=s.dataset.amd, cur=attLab(A.st[id]), to=s.value; if(to===cur) continue; const why=(document.querySelector(`[data-amr="${CSS.escape(id)}"]`)?.value||"").trim(); if(!why){ miss++; continue; }
+    const r=A.rows.find(x=>x.id===id); A.st[id]=to==="Present"?undefined:to==="Absent"?"A":to==="Leave"?"L":to; if(!A.st[id]) delete A.st[id];
+    AM[id]={by:me().uid,byName:me().name||"",byRole:role(),remark:why,atMs:Date.now(),from:cur,to}; logs.push(attLogW(A,{kind:"amend",stuId:id,name:r?.name||"",admNo:r?.admNo||"",from:cur,to,remark:why})); }
+  if(miss) return toast(`Write the reason for ${miss} change${miss>1?"s":""}.`,true); if(!logs.length) return toast("Nothing changed.",true);
+  el.disabled=true; const d={...attDocFrom(A,AM),...(A.doc?{by:A.doc.by,byUid:A.doc.byUid,byRole:A.doc.byRole,atMs:A.doc.atMs}:{by:me().name||"",byUid:me().uid,byRole:role(),atMs:Date.now()}),amAt:Date.now()};
+  try{ await DB.apply({set:[{col:"att",id:attId(A.code,A.cl,A.sec,A.day),data:d}],upd:[],inc:[],noIdx:true}); }catch(e){ el.disabled=false; return toast("Not saved — "+e.message,true); }
+  DB.apply({set:logs,upd:[],inc:[],noIdx:true},true).catch(()=>{});
+  A.doc=d; S.ar=null; if(S.attT) S.attT.at=0; toast(`${logs.length} amendment${logs.length>1?"s":""} saved.`); attRedraw(); } });
+/* 📒 attendance log — separate from the main Log */
+async function attLogLoad(){ const from=isoDay(Date.now()-(Number(S.params.lgd)||30)*864e5), k=from+"|"+(mySchool()||"");
+  if(S.alog?.k===k&&Date.now()-S.alog.at<60e3) return; S.alog={k,busy:1,at:Date.now()};
+  try{ let R=mySchool()&&!(isSA()||role()==="hq")?await DB.queryW("attLog",[["school","==",mySchool()]]):await DB.queryW("attLog",[["day",">=",from]]); R=R.filter(x=>x.day>=from); S.alog={k,at:Date.now(),R:R.sort((a,b)=>b.atMs-a.atMs)}; }catch(e){ S.alog={k,at:Date.now(),R:[],err:e.message}; } attRedraw(); }
+function attLogHtml(){ attLogLoad(); const X=S.alog, p=S.params; if(!X?.R) return `<p class="mute">Loading the attendance log…</p>`;
+  const R=X.R.filter(x=>(!p.lgk||x.kind===p.lgk)&&(!p.aS||x.school===p.aS));
+  return `<div class="pills" style="flex-wrap:wrap;gap:6px;margin-bottom:8px"><select class="in" style="width:auto" data-chg="setPsel" data-k="lgk"><option value="">Everything</option><option value="amend" ${p.lgk==="amend"?"selected":""}>Amendments only</option><option value="mark" ${p.lgk==="mark"?"selected":""}>Marking only</option></select>
+    <select class="in" style="width:auto" data-chg="setPsel" data-k="lgd">${[7,30,90,365,3650].map(d=>`<option value="${d}" ${(Number(p.lgd)||30)===d?"selected":""}>${d>=3650?"All time":"Last "+d+" days"}</option>`).join("")}</select>${mySchool()?"":`<select class="in" style="width:auto" data-chg="setPsel" data-k="aS"><option value="">All schools</option>${schoolList().map(s=>`<option ${p.aS===s.code?"selected":""}>${h(s.code)}</option>`).join("")}</select>`}<span class="mini mute" style="align-self:center">${R.length} entries</span></div>
+   <div class="scroll"><table><tr><th>When</th><th>School</th><th>Class</th><th>Day</th><th>What</th><th>Child</th><th>From → to</th><th>Reason / figures</th><th>By</th></tr>${R.slice(0,1500).map(x=>`<tr><td>${h(fmtDT(x.atMs))}</td><td>${h(x.school)}</td><td>${h(x.cl)}-${h(x.sec)}</td><td>${h(fmtD(Date.parse(x.day+"T12:00")))}</td><td>${x.kind==="amend"?`<span class="tag" style="background:#ffedd5">✎ Amended</span>`:`<span class="tag" style="background:#dcfce7">${h(x.text||"Marked")}</span>`}</td>
+     <td>${x.kind==="amend"?`${canSeeStudents()?`<a href="#" data-act="openStu" data-id="${h(x.stuId)}">${h(x.name)}</a>`:h(x.name)} <span class="mute">${h(x.admNo||"")}</span>`:""}</td><td>${x.kind==="amend"?`${h(x.from)} → <b>${h(x.to)}</b>`:""}</td><td style="white-space:normal;max-width:320px">${x.kind==="amend"?h(x.remark||""):`present ${x.p??""} · absent ${x.ab??""}${x.lv?` · leave ${x.lv}`:""} of ${x.n??""}`}</td><td>${h(x.byName||"")} <span class="mute">${h(ROLES[x.byRole]||"")}</span></td></tr>`).join("")||`<tr><td colspan="9" class="mute">Nothing in this period.</td></tr>`}</table></div>${X.err?`<p class="mini mute">${h(X.err)}</p>`:""}`; }
+{ const o=attTabHtml; attTabHtml=function(){ const p=S.params, at=p.at||"today", extra=[...(schoolList().some(s=>canAmend(s.code,""))||isHeadU()?[["amend","✎ Amend"]]:[]),["log","📒 Attendance log"]];
+  const pillsAdd=extra.map(([k,l])=>`<button class="pill ${at===k?"on":""}" data-act="setP" data-p="at=${k}">${l}</button>`).join("");
+  if(at==="log") return `<div class="ph"><h2>📒 Attendance log</h2></div>`+o.call(this).replace(/^[\s\S]*?(<div class="pills" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">[\s\S]*?)<\/div>[\s\S]*$/,(m,pl)=>pl+pillsAdd+"</div>").replace(/class="pill on"/g,'class="pill"').replace(`class="pill" data-act="setP" data-p="at=log"`,`class="pill on" data-act="setP" data-p="at=log"`)+attLogHtml();
+  if(at==="amend"){ const S0={...S.params}; S.params={...S0,at:"reg"}; let base=o.call(this); S.params=S0;   // reuse the class / section pickers
+    const pk=base.match(/<div class="pills" style="gap:6px;margin-bottom:8px">[\s\S]*?<\/div>/)?.[0]||"", pl=base.match(/<div class="pills" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">[\s\S]*?<\/div>/)?.[0]||"";
+    const sch=schoolList().filter(s=>!mySchool()||s.code===mySchool()), c0=p.aS&&S.schools[p.aS]?p.aS:(mySchool()||sch[0]?.code), cls=S.schools[c0]?.classes||[], cl=cls.some(c=>c.cl===p.aC)?p.aC:cls[0]?.cl, secs=secsOf(c0,cl), sec=secs.includes(p.aX)?p.aX:secs[0], day=p.d&&p.d<=isoDay(Date.now())?p.d:isoDay(Date.now());
+    if(cl&&sec) attLoad(c0,cl,sec,day);
+    return `<div class="ph"><h2>✎ Amend attendance</h2></div>${pl.replace(/class="pill on"/g,'class="pill"').replace("</div>",pillsAdd+"</div>")}${pk.replace(/data-k="aC">/,'data-k="aC">')}${cl&&sec?attAmendHtml():`<p class="mute">No sections.</p>`}`; }
+  return o.call(this).replace(/(<div class="pills" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">[\s\S]*?)<\/div>/,(m,a)=>a+pillsAdd+"</div>"); }; }
+/* the section table: Amend per section; report a teacher who has left */
+{ const o=attSecTbl; attSecTbl=function(code, day){ let x=o(code,day); if(!x) return x;
+  x=x.replace(/data-p="at=mark&amp;aC=([^&]+)&amp;aX=([^&]+)&amp;d=[^"]+">✎ Mark<\/button>/g,(m,cl,sec)=>m+(canAmend(code,decodeURIComponent(cl))?` <button class="btn s" data-act="setP" data-p="at=amend&aC=${cl}&aX=${sec}&d=${day}">✎ Amend</button>`:""));
+  x=x.replace(/data-p="at=reg&amp;aC=([^&]+)&amp;aX=([^"]+)">📅 Register<\/button>/g,(m,cl,sec)=>m+(!attCanMark(code)&&canAmend(code,decodeURIComponent(cl))?` <button class="btn s" data-act="setP" data-p="at=amend&aC=${cl}&aX=${sec}&d=${day}">✎ Amend</button>`:""));
+  return x; }; }
+/* raw section-table link text uses &amp; inside data-p; the actions need plain & */
+document.addEventListener("click",e=>{ const b=e.target.closest('[data-act="setP"][data-p*="&amp;"]'); if(b) b.dataset.p=b.dataset.p.replace(/&amp;/g,"&"); },true);
+
+/* ---------- 👋 a teacher has left: the section head / principal reports it; SA switches the account off and makes a replacement — attendance stays with the class, messages move to the new account ---------- */
+const LEFT_R = ["Resigned","Terminated","Transferred out","Retired","Long leave","Expired","Changed class","Other"];
+function tchLeftDlg(uid){ const u=(S.users||[]).find(x=>x.uid===uid)||{uid,...(S.tchCache||{})[uid]}; S.tlU=u;
+  modal(`<h3>👋 Teacher left — ${h(u.name||"")}</h3><p class="hint" style="margin-top:0">${h(u.school||"")} · class ${h(u.tcl||"")}-${h(u.tsec||"")} · login ${h(u.email||u.login||"")}</p>
+   <div class="grid"><div class="f"><label>What happened</label><select id="tlR">${LEFT_R.map(x=>`<option>${x}</option>`).join("")}</select></div><div class="f"><label>From</label><input type="date" id="tlD" value="${isoDay(Date.now())}"></div>
+   <div class="f" style="grid-column:1/-1"><label>Remarks</label><input id="tlT" placeholder="e.g. resignation accepted; Mrs X looks after the class meanwhile"></div></div>
+   <p class="hint">${isSA()?"You can switch the account off and make a new login for the class at once; the class's attendance stays with the class and the old messages move to the new login.":"The Regional Directorate is told at once (📨 Messages). They switch the old login off and give the class a new one — the class's attendance record stays with the class."}</p>
+   <div class="row"><button class="btn" data-act="closeModal">Cancel</button>${isSA()?`<button class="btn" data-act="tlGo" data-m="off">Switch off only</button><button class="btn p" data-act="tlGo" data-m="replace">Switch off and make a new login</button>`:`<button class="btn p" data-act="tlGo" data-m="report">Report to the Regional Directorate</button>`}</div>`); }
+async function tchReplace(old, why){ const n=[...Array(20)].map((_,i)=>`${loginOf(old.school)}.${loginOf(old.tcl)}-${loginOf(old.tsec)}${i?"-"+(i+1):""}`).find(l=>!(S.users||[]).some(u=>String(u.email||"").toLowerCase()===asEmail(l).toLowerCase()));
+  const pw=pwGen(), uid=await DB.createUser({name:`Class Teacher ${old.school} ${old.tcl}-${old.tsec}`,email:n,password:pw,role:"teacher",school:old.school,extra:{wing:wingOfCl(old.school,old.tcl)||old.wing||"",appt:"Class Teacher",tcl:old.tcl,tsec:old.tsec,mustSetup:true,bulk:true,initPw:pw,login:n,prevUids:[old.uid,...(old.prevUids||[])].slice(0,30),createdMs:Date.now(),approvedBy:me().name||""}});
+  const ops=opsNew(); ops.noIdx=true; await giveHistory(ops,old.uid,uid); await DB.apply(ops); return {uid,login:n,pw}; }
+Object.assign(EXTRA_ACT,{ tchLeft: el => tchLeftDlg(el.dataset.id),
+  tlGo: async el => { const u=S.tlU, m=el.dataset.m, why=$("#tlR").value, from=$("#tlD").value, rem=$("#tlT").value.trim(); if(!u) return; el.disabled=true;
+    try{ if(m==="report"){ const now=Date.now(), uid=me().uid; await DB.apply({set:[{col:"msgs",id:newId(),data:{subj:`Teacher left — ${u.school} ${u.tcl}-${u.tsec}`,cat:"Staff change",from:uid,fromName:me().name||"",fromRole:role(),school:me().school||u.school,wing:wingOfUser(me())||"",parts:[uid],to:"rd",viaHead:false,stu:null,status:"open",
+          meta:{kind:"tchLeft",uid:u.uid,name:u.name||"",login:u.email||"",school:u.school,cl:u.tcl,sec:u.tsec,why,from},posts:[post(`${u.name||"The class teacher"} (class ${u.tcl}-${u.tsec}) — ${why} from ${fmtD(Date.parse(from+"T12:00"))}.${rem?"\n"+rem:""}\nPlease switch the login off and give the class a new one.`)],lastMs:now,lastBy:uid,readBy:{[uid]:now},atMs:now}}],upd:[],inc:[],noIdx:true});
+        closeModal(); toast("Reported to the Regional Directorate."); return; }
+      await DB.apply({set:[],inc:[],upd:[{col:"users",id:u.uid,data:{active:false,leftReason:why,leftFrom:from,leftRemarks:rem,leftBy:me().name||""}}],noIdx:true});
+      let msg=`${u.name||"The teacher"}'s login is switched off.`;
+      if(m==="replace"){ const r=await tchReplace(u,why); msg=`New login for ${u.school} ${u.tcl}-${u.tsec}: ${r.login} · password ${r.pw} — print its slip in Setup → Bulk accounts.`; }
+      audit("Teacher left",`${u.name||u.uid} (${u.school} ${u.tcl}-${u.tsec}): ${why} from ${from}${rem?" — "+rem:""}${m==="replace"?" · new login made":""}`); closeModal(); toast(msg); refresh(); }catch(e){ el.disabled=false; toast("Not done — "+(e.code||e.message),true); } } });
+/* messages of the old login move to the successor (sign-up “Takes over from”, Hand over…, replacement) */
+{ const o=giveHistory; giveHistory=async function(ops,fromUid,toUid){ const prev=await o(ops,fromUid,toUid);
+  try{ const T=DEMO?(S.msgs||[]).filter(t=>(t.parts||[]).includes(fromUid)):await DB.queryW("msgs",[["parts","array-contains",fromUid]]); for(const t of T) if(!(t.parts||[]).includes(toUid)) ops.upd.push({col:"msgs",id:t.id,data:{parts:[...(t.parts||[]),toUid]}}); }catch(e){}
+  return prev; }; }
+/* SA in a “Teacher left” message: act on it there */
+{ const o=threadHtml; threadHtml=function(t){ let x=o(t); if(t.meta?.kind==="tchLeft"&&isSA()){ const u=(S.users||[]).find(z=>z.uid===t.meta.uid);
+  x=x.replace('<div class="mpost',`<div class="note" style="border-color:#b45309;margin:6px 0">👋 <b>${h(t.meta.name||"")}</b> — ${h(t.meta.why)} from ${h(fmtD(Date.parse(t.meta.from+"T12:00")))} · class ${h(t.meta.cl)}-${h(t.meta.sec)} · ${u?(u.active===false?"login already switched off":"login still active"):"login not found"} ${u&&u.active!==false?`<button class="btn s p" data-act="tchLeft" data-id="${h(u.uid)}">Switch off / replace…</button>`:""} <span class="mini mute">— or approve the new teacher's own sign-up with “Takes over from”.</span></div><div class="mpost`); } return x; }; }
+/* the user row: Replace… for teachers; blocked pages count */
+{ const o=uWingCell; uWingCell=function(u){ let x=o(u); if(u.role==="teacher"&&u.active!==false&&!u.replacedBy) x+=`<button class="btn s" style="margin-top:4px" data-act="tchLeft" data-id="${h(u.uid)}">👋 Left / replace…</button>`;
+  const bp=(u.blockPages||[]).length+(u.blockPortals||[]).length; if(bp) x+=`<div class="mini" style="color:#b91c1c">🚫 ${bp} page${bp>1?"s":""} withdrawn</div>`; if(u.leftReason) x+=`<div class="mini mute">left: ${h(u.leftReason)} ${h(u.leftFrom||"")}</div>`; return x; }; }
+/* the section table in Attendance: the principal / section head reports a teacher who left */
+{ const o=attSecTbl; attSecTbl=function(code,day){ let x=o(code,day); if(!(role()==="principal"&&mySchool()===code)&&!isSA()) return x;
+  return x; }; }
+
+/* ---------- 🚫 withdraw pages, tabs or portals — one person or many at once ---------- */
+const PAGE_LIST = () => [...NAV.filter(n=>!["attend"].includes(n[0])||true).map(n=>[n[0],String(n[1]).replace(/<[^>]+>/g,"").trim()]),["entry","Daily entry"],["tests","Test results & merit list"],["transfers","Transfers between APEIs"],["offers","Offered — awaiting joining"],["find","Student search"],
+  ["staff:dash","Staff Portal — Dashboard"],["staff:staff","Staff Portal — Staff"],["staff:posts","Staff Portal — Sanctioned posts"],["staff:leave","Staff Portal — Leave"],["staff:reports","Staff Portal — Reports"],["staff:import","Staff Portal — Import"],["staff:appr","Staff Portal — Approvals"],["staff:log","Staff Portal — Log"]]
+  .filter((x,i,a)=>a.findIndex(y=>y[0]===x[0])===i&&x[0]!=="setup");
+const blocked = k => !isSA() && (me().blockPages||[]).includes(k);
+for(const n of NAV){ const f=n[2]; n[2]=()=>f()&&!blocked(n[0]); }
+for(const n of HIDDEN){ const f=n[1]; n[1]=()=>f()&&!blocked(n[0]); }
+for(const p of PORTALS){ const f=p.show; p.show=()=>f()&&!(!isSA()&&(me().blockPortals||[]).includes("staff")); }
+function paPanel(){ const P=S.pa ||= {sel:new Set(),pg:new Set(),f:{}}, F=P.f, q=norm(F.q||"");
+  const L=(S.users||[]).filter(u=>u.role!=="superadmin"&&!u.replacedBy&&(!F.r||u.role===F.r)&&(!F.s||u.school===F.s)&&(!F.w||wingOfUser(u)===F.w)&&(!q||norm([u.name,u.email,u.tcl&&u.tcl+"-"+u.tsec].join(" ")).includes(q)));
+  const sel=(k,o)=>`<select class="in" style="width:auto" data-paf="${k}">${o.map(([v,l])=>`<option value="${h(v)}" ${String(F[k]||"")===v?"selected":""}>${h(l)}</option>`).join("")}</select>`;
+  return `<details class="panel" ${P.open?"open":""} id="paBox"><summary style="cursor:pointer"><b>🚫 Withdraw pages, tabs or portals</b> — from one person or many at once</summary>
+   <p class="hint">Tick the people (filter by role, school or section), tick the pages, then <b>Withdraw</b>. They no longer see those tabs or pages (the rest of the portal keeps working). <b>Give back</b> returns them. Locking someone out completely is in <b>🔒 Access & maintenance</b> above.</p>
+   <div class="pills" style="flex-wrap:wrap;gap:6px">${sel("r",[["","All roles"],...Object.entries(ROLES).filter(([k])=>k!=="superadmin")])}${sel("s",[["","All schools"],["ALL","APEI Sectt"],...schoolList(true).map(s=>[s.code,s.code])])}${sel("w",[["","All sections"],...WINGS.map(w=>[w,w])])}<input class="in" data-paf="q" style="width:170px" placeholder="🔎 name, class…" value="${h(F.q||"")}">
+    <button class="btn s" data-act="paAllU">Tick all ${L.length}</button><button class="btn s" data-act="paNoU">Untick</button><b style="align-self:center">${P.sel.size} people</b></div>
+   <div class="rcpt" style="margin-top:6px;max-height:220px">${L.map(u=>`<label><input type="checkbox" data-pau="${h(u.uid)}" ${P.sel.has(u.uid)?"checked":""}> <b>${h(u.name)}</b> <span class="mini mute">${h(ROLES[u.role]||u.role)} · ${h(u.school)}${wingOfUser(u)?" · "+h(wingOfUser(u)):""}${u.tcl?" · "+h(u.tcl)+"-"+h(u.tsec||""):""}${(u.blockPages||[]).length||(u.blockPortals||[]).length?` · <span style="color:#b91c1c">🚫 ${[...(u.blockPortals||[]).map(x=>x==="staff"?"Staff Portal":x),...(u.blockPages||[]).map(k=>(PAGE_LIST().find(p=>p[0]===k)||[,k])[1])].join(", ")}</span>`:""}</span></label>`).join("")||`<p class="mute">Nobody matches.</p>`}</div>
+   <div style="margin-top:8px"><b>Pages / tabs</b><div class="cols" style="margin-top:4px"><label class="ck"><input type="checkbox" data-pap="portal:staff" ${P.pg.has("portal:staff")?"checked":""}> <b>The whole Staff Portal</b></label>${PAGE_LIST().map(([k,l])=>`<label class="ck"><input type="checkbox" data-pap="${h(k)}" ${P.pg.has(k)?"checked":""}> ${h(l)}</label>`).join("")}</div></div>
+   <div class="row" style="justify-content:flex-start;gap:6px"><button class="btn r" data-act="paApply" data-m="off">🚫 Withdraw from ${P.sel.size}</button><button class="btn" data-act="paApply" data-m="on">↩ Give back to ${P.sel.size}</button><button class="btn" data-act="paApply" data-m="all">Give back everything to ${P.sel.size}</button></div></details>`; }
+{ const o=SETUP.users; SETUP.users=()=>{ const x=o(); return x.replace(/(<div class="panel"><h2>Create a login<\/h2>)/,paPanel()+"$1"); }; }
+const paRedraw = () => { if(S.pa){ S.pa.open=true; } fillRegion("stBody",true); };
+document.addEventListener("change",e=>{ const t=e.target; if(!S.pa) return; if(t.dataset.paf!==undefined){ S.pa.f[t.dataset.paf]=t.value; paRedraw(); } if(t.dataset.pau){ t.checked?S.pa.sel.add(t.dataset.pau):S.pa.sel.delete(t.dataset.pau); } if(t.dataset.pap){ t.checked?S.pa.pg.add(t.dataset.pap):S.pa.pg.delete(t.dataset.pap); } });
+document.addEventListener("toggle",e=>{ if(e.target.id==="paBox"&&S.pa) S.pa.open=e.target.open; },true);
+Object.assign(EXTRA_ACT,{
+  paAllU: () => { const P=S.pa; for(const c of document.querySelectorAll("[data-pau]")) P.sel.add(c.dataset.pau); paRedraw(); }, paNoU: () => { S.pa.sel.clear(); paRedraw(); },
+  paApply: async el => { const P=S.pa, m=el.dataset.m, ids=[...P.sel], pages=[...P.pg].filter(k=>!k.startsWith("portal:")), portals=[...P.pg].filter(k=>k.startsWith("portal:")).map(k=>k.slice(7));
+    if(!ids.length) return toast("Tick the people first.",true); if(m!=="all"&&!P.pg.size) return toast("Tick the pages first.",true);
+    const upd=ids.map(uid=>{ const u=(S.users||[]).find(x=>x.uid===uid)||{}; let bp=new Set(u.blockPages||[]), bo=new Set(u.blockPortals||[]);
+      if(m==="off"){ pages.forEach(k=>bp.add(k)); portals.forEach(k=>bo.add(k)); } else if(m==="on"){ pages.forEach(k=>bp.delete(k)); portals.forEach(k=>bo.delete(k)); } else { bp=new Set(); bo=new Set(); }
+      return {col:"users",id:uid,data:{blockPages:[...bp],blockPortals:[...bo]}}; });
+    await DB.apply({set:[],inc:[],upd,noIdx:true}); audit(m==="off"?"Pages withdrawn":"Pages given back",`${ids.length} people: ${m==="all"?"everything":[...P.pg].join(", ")}`); toast(m==="off"?`Withdrawn from ${ids.length}.`:`Given back to ${ids.length}.`); paRedraw(); } });
+
+/* ---------- 📢 announcements for class teachers, section heads, a section ---------- */
+ANN_AUD.push(["teacher","Class teachers"],["head","Section heads"],["principal_only","Principals (not section heads)"],["teacher_head","Class teachers + section heads"]);
+for(const w of WINGS.slice(0,4)) ANN_AUD.push(["wing:"+w,`Everyone in the ${w} section`]);
+{ const o=annAudOk; annAudOk=function(a,u){ const k=a.aud||""; if(k==="teacher") return u.role==="teacher"; if(k==="head") return isHeadU(u); if(k==="principal_only") return u.role==="principal"&&!isHeadU(u); if(k==="teacher_head") return u.role==="teacher"||isHeadU(u); if(k.startsWith("wing:")) return wingOfUser(u)===k.slice(5); return o(a,u); }; }
+{ const o=annAudTxt; annAudTxt=function(a){ const f=ANN_AUD.find(x=>x[0]===a.aud); return f?f[1]:o(a); }; }
+
+/* ---------- uploads: the list for any period, any school ---------- */
+{ const o=upPanel; upPanel=function(){ let x=o(); if(!S.upRows) return x; const now=Date.now(), t0=new Date(); t0.setHours(0,0,0,0);
+  const W=[["Today",t0.getTime()],["Past 7 days",now-7*864e5],["Past 30 days",now-30*864e5],["This session",baseStartMs()],["All time",0]], w=S.upW??4, sc=S.upS||"";
+  const L=S.upRows.filter(u=>u.atMs>=W[w][1]&&(!sc||u.school===sc)).sort((a,b)=>b.atMs-a.atMs);
+  const list=`<div class="pills" style="flex-wrap:wrap;gap:6px;margin-top:10px">${W.map((v,i)=>`<button class="pill ${i===w?"on":""}" data-act="upW" data-w="${i}">${v[0]}</button>`).join("")}<select class="in" style="width:auto" data-chg="upSch"><option value="">All schools</option>${schoolList().map(s=>`<option ${s.code===sc?"selected":""}>${h(s.code)}</option>`).join("")}</select><span class="mini mute" style="align-self:center">${L.length} upload${L.length===1?"":"s"}</span></div>
+    ${L.length?`<div class="scroll" style="max-height:${S.upAll?"none":"340px"}"><table style="margin-top:6px"><tr><th>When</th><th>School</th><th>What</th><th>File</th><th class="n">Rows saved</th><th class="n">Rows rejected</th><th>By</th></tr>${L.slice(0,S.upAll?5000:8).map(u=>`<tr><td>${h(fmtDT(u.atMs))}</td><td>${h(u.school)}</td><td>${h(UP_KIND[u.kind]||u.kind)}</td><td style="white-space:normal;max-width:260px">${h(u.file)}</td><td class="n"><b>${nf(u.rows||0)}</b></td><td class="n ${u.rejected?"neg":""}">${nf(u.rejected||0)}</td><td>${h(u.byName)} <span class="mute">${h(ROLES[u.role]||"")}</span></td></tr>`).join("")}</table></div>${L.length>8?`<button class="btn s" data-act="upAllT">${S.upAll?"Show fewer":`Show all ${L.length} uploads (${W[w][0].toLowerCase()}${sc?", "+sc:""})`}</button>`:""}`:`<p class="mute">No uploads in this period.</p>`}`;
+  return x.replace(/<table style="margin-top:8px"><tr><th>When<\/th>[\s\S]*?<\/table>(<button class="btn s" data-act="upShow">[\s\S]*?<\/button>)?/,list).replace(/<p class="mute">No uploads in the last 30 days\.<\/p>/,list); }; }
+EXTRA_CHG.upSch = el => { S.upS=el.value; fillRegion("dStatus",true); };
+Object.assign(EXTRA_ACT,{ upW: el => { S.upW=+el.dataset.w; fillRegion("dStatus",true); }, upAllT: () => { S.upAll=!S.upAll; fillRegion("dStatus",true); } });
 
 /* =====================================================================
    13) STUDENT DATA BANK — one record per student, filled gradually.
