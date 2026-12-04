@@ -428,7 +428,7 @@ const DEMO = !FIREBASE_CONFIG.apiKey || FIREBASE_CONFIG.apiKey.startsWith("PASTE
 /* =====================================================================
    2) DEFAULTS — every one of these can be changed by the Super Admin in Setup
    ===================================================================== */
-const ROLES = { superadmin:"Super Admin", hq:"HQ / DQ Office", viewer:"Senior / Viewer (read-only)", principal:"Principal / Section Head", clerk:"Clerk", teacher:"Class Teacher" };
+const ROLES = { superadmin:"Super Admin", hq:"HQ / DQ Office", viewer:"Senior / Viewer (read-only)", principal:"Principal / Section Head", clerk:"Clerk", teacher:"Class Teacher", staff:"School staff (other posts)" };
 // kind: in (+1) | out (−1) | sec (section move, 0) | apei_out (−1, can go to another school of the cluster for acceptance) | apei_in (+1)
 const DEFAULT_ACTIONS = [
   {code:"NEW",   label:"New Admission",        kind:"in",  on:true},
@@ -567,7 +567,7 @@ const PERM_OFF = new Set(["sd"]);   // switched OFF unless the Super Admin allow
 function permOf(kind){ if(isSA()) return true; if(kind==="sd"){ const u=me(); return u.sd==="yes" && (!u.sdUntil || u.sdUntil>=isoDay(Date.now())); } const u=me()[kind]; if(u==="yes") return true; if(u==="no") return false; const d=(ST().permDefaults||{})[role()]; const v=d?.[kind]; return v===undefined ? !PERM_OFF.has(kind) : v!==false; }
 const canDL = () => permOf("dl"), canPR = () => permOf("pr"), canWA = () => permOf("wa"), canWD = () => permOf("wd");
 const canSD = () => permOf("sd");
-const ownOnly = () => ["clerk","principal"].includes(role());   // these accounts may read their own school's students only
+const ownOnly = () => ["clerk","principal","staff"].includes(role());   // these accounts may read their own school's students only
 const PERMS = [["sd","Students' personal data (lists, biodata, forms)"],["dl","Excel downloads"],["wd","Word downloads"],["pr","Print / PDF"],["wa","WhatsApp report"]];
 const SD_MSG = "Downloading or printing students' personal details is not allowed for your account — ask the Super Admin.";
 const WD_MSG = "Word downloads are switched off for your account — ask the Super Admin.", DL_MSG = "Excel downloads are switched off for your account — ask the Super Admin.", PR_MSG = "Printing / PDF is switched off for your account — ask the Super Admin.";
@@ -1013,7 +1013,7 @@ const allowed = v => NAV.some(n=>n[0]===v && n[2]()) || HIDDEN.some(n=>n[0]===v 
 // one chip: "Jawad · Clerk · GAPS"; the name is skipped when it just repeats the role (e.g. "Super Admin")
 function whoLabel(){ const r=ROLES[role()]||role()||"", n=(me().name||me().email||"").trim(); const parts=[];
   const rr=r.replace(/\s*\(.*\)$/,""); if(n && !norm(rr).startsWith(norm(n))) parts.push(n); if(!norm(n).startsWith(norm(rr))) parts.push(rr); if(mySchool()) parts.push(mySchool()); if(!parts.length) parts.push(rr||n); return h(parts.join(" · ")); }
-const homeView = () => role()==="clerk" ? "entry" : role()==="teacher" ? "attend" : "dash";
+const homeView = () => role()==="clerk" ? "entry" : role()==="teacher" ? "attend" : role()==="staff"&&me().acc==="mail" ? "mail" : "dash";
 const VIEWS = {};
 let pendingRegions = new Set();
 
@@ -2945,7 +2945,7 @@ function reviewDlg(){ const r=ST().review||{};
     <div class="row"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn p">Save</button></div></form>`); }
 
 /* ---------- v4.10: roles guide, category re-verification, Trash ---------- */
-const ROLE_C = { superadmin:"#7c2d12", hq:"#1d4ed8", principal:"#0f766e", clerk:"#475569", viewer:"#7c3aed", teacher:"#b45309" };
+const ROLE_C = { superadmin:"#7c2d12", hq:"#1d4ed8", principal:"#0f766e", clerk:"#475569", viewer:"#7c3aed", teacher:"#b45309", staff:"#be185d" };
 const ROLE_HELP = [["superadmin","Everything, in every school: Setup, users, passwords, permanent deletes, back-dating."],["hq","All schools: approves entries and transfer requests, edits records, moves records to Trash and restores them. No Setup."],
   ["principal","Own school: sees everything of the school; can enter if allowed."],["clerk","Own school: daily entries, data bank, applicants. Edits a record with a double-click warning; undo only within the minutes you allow."],["viewer","Dashboard and reports only — cannot change anything (for the Commandant / senior)."]];
 const roleGuide = () => `<details style="margin:0 0 8px"><summary class="mute" style="cursor:pointer">What each role can do</summary><table style="margin-top:6px">${ROLE_HELP.map(([k,t])=>`<tr><td style="white-space:nowrap"><span class="rolechip" style="background:${ROLE_C[k]}">${h(ROLES[k])}</span></td><td style="white-space:normal">${h(t)}</td></tr>`).join("")}</table><p class="hint">Downloads, printing, WhatsApp and students' personal data can be allowed or blocked for each user in the columns below.</p></details>`;
@@ -5928,21 +5928,26 @@ function svgLine(pts){ if(pts.length<2) return `<p class="mute">Not enough days 
   const X=i=>pad+i*(W-pad-10)/(pts.length-1), Y=v=>H-20-(v-mn)/rg*(H-40); const d=pts.map((p,i)=>`${i?"L":"M"}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ");
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:560px" font-family="system-ui,Segoe UI,Arial"><path d="${d}" fill="none" stroke="#1e3a8a" stroke-width="2.5"/>${pts.map((p,i)=>`<circle cx="${X(i)}" cy="${Y(p.v)}" r="2.6" fill="#c9a227"><title>${esc(p.l)}: ${nf(p.v)}</title></circle>`).join("")}
    <text x="4" y="${Y(mx)+4}" font-size="10">${nf(mx)}</text><text x="4" y="${Y(mn)+4}" font-size="10">${nf(mn)}</text><text x="${X(0)}" y="${H-4}" font-size="10">${esc(pts[0].l)}</text><text x="${X(pts.length-1)}" y="${H-4}" font-size="10" text-anchor="end">${esc(pts.at(-1).l)}</text></svg>`; }
-const chCodes = () => schoolList().filter(s=>!mySchool()||s.code===mySchool()).map(s=>s.code);
+const chSch = () => { if(mySchool()) return ""; let v=""; try{ v=localStorage.getItem("apeis_ch_sch")||""; }catch(e){} return v&&S.schools[v]?v:""; };
+const chCodes = () => { const one=chSch(); return one?[one]:schoolList().filter(s=>!mySchool()||s.code===mySchool()).map(s=>s.code); };
+/* one school picked (or a school's own login): the "by school" charts break down by class instead */
+const chOne = () => chSch() || (mySchool()&&S.schools[mySchool()]?mySchool():"");
+const chUnits = () => { const one=chOne(); return one ? scOf(one).classes.map(c=>({l:c.cl, st:classStats(one,c), sc:one, cl:c.cl})) : chCodes().map(c=>({l:c, st:schoolStats(c), sc:c})); };
+const chT = c => chOne() ? c.t.replace(/by school/,"by class")+" — "+chOne() : c.t;
 const CHARTS = [
-  {k:"strSchool",t:"Strength and seats by school",pie:false,d:()=>({bars:chCodes().map(c=>{ const s=schoolStats(c); return {l:c,v:[s.str,s.auth]}; }),series:[{n:L("str"),c:"#1e3a8a"},{n:L("auth"),c:"#c9a227"}]})},
-  {k:"strShare",t:"Share of strength by school",pie:true,d:()=>({items:chCodes().map(c=>({l:c,v:schoolStats(c).str}))})},
+  {k:"strSchool",t:"Strength and seats by school",pie:false,d:()=>({bars:chUnits().map(u=>({l:u.l,v:[u.st.str,u.st.auth]})),series:[{n:L("str"),c:"#1e3a8a"},{n:L("auth"),c:"#c9a227"}]})},
+  {k:"strShare",t:"Share of strength by school",pie:true,d:()=>({items:chUnits().map(u=>({l:u.l,v:u.st.str}))})},
   {k:"gender",t:"Girls and boys",pie:true,d:()=>{ const A=addUp(chCodes().map(c=>schoolStats(c))); return {items:[{l:L("g"),v:A.g,c:"#db2777"},{l:L("b"),v:A.b,c:"#1d4ed8"}]}; }},
-  {k:"sd",t:"Surplus / deficit by school",pie:false,d:()=>({bars:chCodes().map(c=>({l:c,v:[schoolStats(c).sd]})),series:[{n:L("sd"),c:"#0f766e"}],o:{negC:"#b91c1c"}})},
+  {k:"sd",t:"Surplus / deficit by school",pie:false,d:()=>({bars:chUnits().map(u=>({l:u.l,v:[u.st.sd]})),series:[{n:L("sd"),c:"#0f766e"}],o:{negC:"#b91c1c"}})},
   {k:"wings",t:"Strength by section — Pre / Jnr / Mid / Snr",pie:true,d:()=>{ const t={}; for(const c of chCodes()){ const wc=wingClasses(c); for(const w of WORD4) t[w]=(t[w]||0)+(wc[w]||[]).reduce((s,x)=>s+classStats(c,x).str,0); } return {items:WORD4.map(w=>({l:WSHORT[w],v:t[w]||0}))}; }},
   {k:"catGroups",t:"Category groups",pie:true,d:()=>{ const T=catTotals(chCodes()), G=catGroups(); const inG=new Set(G.flatMap(g=>g.cats)); const it=G.map(g=>({l:g.name,v:g.cats.reduce((s,k)=>s+(T[k]||0),0)})); const oth=Object.entries(T).filter(([k])=>!inG.has(k)).reduce((s,[,v])=>s+v,0); if(oth) it.push({l:"Others",v:oth}); return {items:it.filter(x=>x.v)}; }},
   {k:"catTop",t:"Categories — the 12 largest",pie:false,d:()=>{ const T=catTotals(chCodes()); return {bars:Object.entries(T).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k,v])=>({l:(catNo(k)?catNo(k)+". ":"")+String(k).slice(0,22),v:[v]})),series:[{n:"Students",c:"#7c3aed"}]}; }},
-  {k:"wait",t:"Waiting list by school",pie:false,d:()=>({bars:chCodes().map(c=>({l:c,v:[schoolStats(c).wait]})),series:[{n:L("w"),c:"#ea580c"}]})},
-  {k:"offer",t:"Offered — awaiting joining, by school",pie:false,d:()=>({bars:chCodes().map(c=>({l:c,v:[offers([c]).length]})),series:[{n:"Offered",c:"#0891b2"}]})},
-  {k:"move",t:"Admissions and withdrawals (since the daily cutoff)",pie:false,d:()=>{ const w=periodWin(ST().defaultPeriod||"cutoff"); return {bars:chCodes().map(c=>{ const m=moveCounts(c,S.recentTx,w); return {l:c,v:[m.in,m.out]}; }),series:[{n:"In",c:"#16a34a"},{n:"Out",c:"#b91c1c"}]}; }},
-  {k:"att",t:"Attendance today — % present",pie:false,d:()=>{ const X=S.attT, D=X?.D||[]; return {bars:chCodes().map(c=>{ const t=attSum(D.filter(d=>d.school===c)); return {l:c,v:[t.n?t.p*100/t.n:0]}; }),series:[{n:"% present",c:"#16a34a"}],o:{pct:true}}; }},
+  {k:"wait",t:"Waiting list by school",pie:false,d:()=>({bars:chUnits().map(u=>({l:u.l,v:[u.st.wait]})),series:[{n:L("w"),c:"#ea580c"}]})},
+  {k:"offer",t:"Offered — awaiting joining, by school",pie:false,d:()=>({bars:chUnits().map(u=>({l:u.l,v:[offers([u.sc]).filter(w=>!u.cl||w.cl===u.cl).length]})),series:[{n:"Offered",c:"#0891b2"}]})},
+  {k:"move",t:"Admissions and withdrawals (since the daily cutoff)",pie:false,d:()=>{ const w=periodWin(ST().defaultPeriod||"cutoff"); return {bars:chUnits().map(u=>{ const m=moveCounts(u.sc,(S.recentTx||[]).filter(t=>!u.cl||t.cl===u.cl),w); return {l:u.l,v:[m.in,m.out]}; }),series:[{n:"In",c:"#16a34a"},{n:"Out",c:"#b91c1c"}]}; }},
+  {k:"att",t:"Attendance today — % present",pie:false,d:()=>{ const X=S.attT, D=X?.D||[]; return {bars:chUnits().map(u=>{ const t=attSum(D.filter(d=>d.school===u.sc&&(!u.cl||d.cl===u.cl))); return {l:u.l,v:[t.n?t.p*100/t.n:0]}; }),series:[{n:"% present",c:"#16a34a"}],o:{pct:true}}; }},
   {k:"dc",t:"Day care — children and places",pie:false,d:()=>({bars:dcSchools().filter(s=>chCodes().includes(s.code)).map(s=>({l:s.code,v:[dcStr(s.code),Number(dcOf(s.code).cap)||0]})),series:[{n:"Children",c:"#65a30d"},{n:"Places",c:"#c9a227"}]})},
-  {k:"bank",t:"Data bank — % of strength entered",pie:false,d:()=>({bars:chCodes().map(c=>{ const s=schoolStats(c), n=idxAll().filter(r=>r.school===c&&r.status==="On roll").length; return {l:c,v:[s.str?n*100/s.str:0]}; }),series:[{n:"% entered",c:"#4f46e5"}],o:{pct:true}})},
+  {k:"bank",t:"Data bank — % of strength entered",pie:false,d:()=>({bars:chUnits().map(u=>{ const n=idxAll().filter(r=>r.school===u.sc&&(!u.cl||r.cl===u.cl)&&r.status==="On roll").length; return {l:u.l,v:[u.st.str?n*100/u.st.str:0]}; }),series:[{n:"% entered",c:"#4f46e5"}],o:{pct:true}})},
   {k:"trend",t:"Total strength — last 60 days",pie:false,line:true,d:()=>({pts:(S.snapshots||[]).slice(-60).map(s=>({l:fmtD(Date.parse(s.day+"T12:00")).slice(0,6),v:chCodes().reduce((a,c)=>a+(s.d?.[c]?.str||0),0)})).filter(p=>p.v)})},
 ];
 for(const c of CHARTS) if(["strSchool","move","dc","att","bank"].includes(c.k)) c.noPie=true;
@@ -5951,9 +5956,9 @@ const chHidden = () => { try{ return JSON.parse(localStorage.getItem("apeis_ch_h
 function chartSvg(c){ try{ const d=c.d(); if(c.line) return svgLine(d.pts); const asPie=!c.noPie&&(chType(c.k)||(c.pie?"pie":"bar"))==="pie";
     if(asPie){ const items=d.items||d.bars.map(r=>({l:r.l,v:r.v[0]})); return svgPie(items); } const bars=d.bars||d.items.map((x,i)=>({l:x.l,v:[x.v]})); const series=d.series||[{n:c.t,c:"#1e3a8a"}]; return svgBars(bars,series,d.o||{}); }catch(e){ return `<p class="mute">Not available: ${h(e.message)}</p>`; } }
 function chartsPanel(){ let on=false; try{ on=localStorage.getItem("apeis_charts")==="1"; }catch(e){} const hid=new Set(chHidden());
-  const bar=`<div class="pills" style="margin:10px 0 0;gap:6px"><button class="btn s ${on?"p":""}" data-act="chToggle">📊 ${on?"Hide charts":"Show charts"}</button>${on?`<button class="btn s" data-act="chPick">⚙ Choose charts</button><button class="btn s" data-act="go" data-id="reports" data-p="preset=charts">🖨 Print charts</button>`:""}</div>`;
+  const bar=`<div class="pills" style="margin:10px 0 0;gap:6px"><button class="btn s ${on?"p":""}" data-act="chToggle">📊 ${on?"Hide charts":"Show charts"}</button>${on&&!mySchool()?`<select class="in" style="width:auto" data-chg="chSchSel" title="Charts for all schools together, or for one school (then by class)"><option value="">All schools</option>${schoolList().map(s=>`<option value="${h(s.code)}" ${chSch()===s.code?"selected":""}>${h(s.code)} — ${h(s.name)}</option>`).join("")}</select>`:""}${on?`<button class="btn s" data-act="chPick">⚙ Choose charts</button><button class="btn s" data-act="go" data-id="reports" data-p="preset=charts">🖨 Print charts</button>`:""}</div>`;
   if(!on) return bar;
-  return bar+`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px;margin-top:10px">${CHARTS.filter(c=>!hid.has(c.k)).map(c=>`<div class="panel" style="margin:0;padding:12px"><div class="ph" style="margin-bottom:6px"><h3 style="margin:0;font-size:14.5px">${h(c.t)}</h3>${c.line||c.noPie?"":`<div class="pills"><button class="btn s ${(chType(c.k)||(c.pie?"pie":"bar"))==="pie"?"p":""}" data-act="chType" data-k="${c.k}" data-t="pie" title="Show as a pie">Pie</button><button class="btn s ${(chType(c.k)||(c.pie?"pie":"bar"))==="bar"?"p":""}" data-act="chType" data-k="${c.k}" data-t="bar" title="Show as bars">Bars</button></div>`}</div>${chartSvg(c)}</div>`).join("")}</div>`; }
+  return bar+`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px;margin-top:10px">${CHARTS.filter(c=>!hid.has(c.k)).map(c=>`<div class="panel" style="margin:0;padding:12px"><div class="ph" style="margin-bottom:6px"><h3 style="margin:0;font-size:14.5px">${h(chT(c))}</h3>${c.line||c.noPie?"":`<div class="pills"><button class="btn s ${(chType(c.k)||(c.pie?"pie":"bar"))==="pie"?"p":""}" data-act="chType" data-k="${c.k}" data-t="pie" title="Show as a pie">Pie</button><button class="btn s ${(chType(c.k)||(c.pie?"pie":"bar"))==="bar"?"p":""}" data-act="chType" data-k="${c.k}" data-t="bar" title="Show as bars">Bars</button></div>`}</div>${chartSvg(c)}</div>`).join("")}</div>`; }
 { const o=VIEWS.dash.regions.dKpi; VIEWS.dash.regions.dKpi=(...a)=>o(...a)+chartsPanel(); }
 Object.assign(EXTRA_ACT,{
   chToggle: () => { try{ localStorage.setItem("apeis_charts",localStorage.getItem("apeis_charts")==="1"?"0":"1"); }catch(e){} fillRegion("dKpi",true); },
@@ -5963,7 +5968,7 @@ Object.assign(EXTRA_ACT,{
 });
 /* charts in a printed report */
 BUILD.charts = function(b){ const O=b.opts, on=c=>O["c_"+c.k]===true||(O["c_"+c.k]!==false&&(","+O.list+",").includes(","+c.k+","));
-  return CHARTS.filter(on).map(c=>({t:"chart",title:c.t,svg:chartSvg(c)})); };
+  return CHARTS.filter(on).map(c=>({t:"chart",title:chT(c),svg:chartSvg(c)})); };
 
 /* ---------- "Not categorised": show the students, not only the class totals ---------- */
 const badCat = r => !r.cat || !cats().includes(r.cat);
@@ -6153,10 +6158,327 @@ EXTRA_CHG.upSch = el => { S.upS=el.value; fillRegion("dStatus",true); };
 Object.assign(EXTRA_ACT,{ upW: el => { S.upW=+el.dataset.w; fillRegion("dStatus",true); }, upAllT: () => { S.upAll=!S.upAll; fillRegion("dStatus",true); } });
 
 /* =====================================================================
+   v4.50 — 🎟 Guest access by QR code
+   The Super Admin makes a guest QR (a "pass"): what it shows, for how many people, until when.
+   Whoever scans it joins as a guest on that phone / computer (no password). Ending the QR ends
+   everyone on it at once — except the people the Super Admin chooses to keep.
+   ===================================================================== */
+/* portals a guest QR can open — add a future portal here: key, name, address, pages [key, label, names-only?] */
+const G_PORTALS = [
+  {k:"strength", name:"Strength Portal", url:"", pages:[["dash","Dashboard",0],["students","Students — class & section strength",0],["daycare","Day Care",0],["reports","Reports",0],["fees","Fees",1],["log","Log of entries",1],["offers","Offered — awaiting joining",1]]},
+  {k:"staff", name:"Staff Portal", url:"staff/", pages:[["dash","Dashboard",0],["posts","Sanctioned posts",0],["staff","Staff list & records",1],["leave","Leave",1],["reports","Reports",1]]}
+];
+const G_ASK = {none:"Nothing — opens straight away", name:"Name", namephone:"Name and mobile number"};
+const G_KEY = "apeis_gp";
+let G_ARRIVE = /[?&]g=/.test(location.search);
+const G_PID0 = (()=>{ try{ const q=new URLSearchParams(location.search).get("g"); if(q){ localStorage.setItem(G_KEY,q); history.replaceState(null,"",location.pathname+location.hash); return q; } return localStorage.getItem(G_KEY)||""; }catch(e){ return ""; } })();
+const isGuest = () => !!me().guest;
+const gLink = id => { const b=location.href.split("#")[0].split("?")[0].replace(/index\.html$/,""); return b+"?g="+encodeURIComponent(id); };
+function gNewId(){ const a="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789", r=new Uint8Array(22); crypto.getRandomValues(r); return [...r].map(x=>a[x%a.length]).join(""); }
+function gDev(){ const u=navigator.userAgent||"", os=/Android/i.test(u)?"Android":/iPhone|iPad|iPod/i.test(u)?"iPhone / iPad":/Windows/i.test(u)?"Windows":/Mac OS/i.test(u)?"Mac":/Linux/i.test(u)?"Linux":"Other",
+  br=/Edg\//.test(u)?"Edge":/OPR\/|Opera/.test(u)?"Opera":/SamsungBrowser/.test(u)?"Samsung Internet":/CriOS|Chrome\//.test(u)?"Chrome":/FxiOS|Firefox\//.test(u)?"Firefox":/Safari\//.test(u)?"Safari":"Browser";
+  return {dev:`${/Mobi|Android|iPhone/i.test(u)?"📱":"💻"} ${os} · ${br} · ${screen.width}×${screen.height}`, ua:u.slice(0,300)}; }
+
+/* ---------- is this pass / this guest still good? (the security rules check the same) ---------- */
+function gPassState(P){ if(!P) return "gone"; if(P.active===false) return "ended"; if(P.until&&P.until<Date.now()) return "expired"; if(P.max&&(P.n||0)>=P.max) return "full"; return "open"; }
+const G_ST = {open:["Active","#16a34a"],full:["Full — no new people","#ca8a04"],expired:["Expired","#64748b"],ended:["Ended","#b91c1c"],gone:["Deleted","#64748b"]};
+function gJoinWhy(P){ const s=gPassState(P); return s==="open"?"":s==="full"?"This QR code has already been used by the number of people it was made for.":s==="expired"?"This QR code expired on "+fmtDT(P.until)+".":s==="ended"?"This QR code is no longer valid.":"This link is not valid."; }
+function gValid(g,P){ if(!g||!P) return "This guest access is no longer valid."; const now=Date.now();
+  if(g.blocked) return "Your guest access has been withdrawn."; if(g.until&&g.until<now) return "Your guest access ended on "+fmtDT(g.until)+".";
+  if(g.keep) return ""; if(P.active===false) return "This guest access has ended."; if(P.until&&P.until<now) return "This guest access expired on "+fmtDT(P.until)+"."; return ""; }
+/* the account a guest works under: read-only, only the pages and schools of his QR */
+function gUser(uid,g,P){ const al=new Set(); for(const gp of G_PORTALS){ const x=P.p?.[gp.k]; if(x?.on) for(const k of x.pages||[]) if(x.mode==="names"||!gp.pages.find(q=>q[0]===k)?.[2]) al.add(gp.k==="strength"?k:gp.k+":"+k); }
+  const sp=P.p?.strength||{}, pr=P.print?"yes":"no";
+  return {uid, guest:true, pass:g.pass, gp:P, gname:g.name||"", name:"🎟 "+(g.name||"Guest"), role:"viewer", school:"", active:true, stuView:false,
+    gNames:sp.mode==="names", gSch:sp.sch||[], pr, dl:pr, wa:"no", wd:"no", sd:"no",
+    blockPages:PAGE_LIST().map(x=>x[0]).filter(k=>!al.has(k)), blockPortals:P.p?.staff?.on?[]:["staff"]}; }
+
+/* ---------- arriving: sign in as a guest (no password), join once, then the portal ---------- */
+function gGate(msg){ S.gGate={msg}; S.gJoin=null; S.user=null; S.ready=true; boot(); }
+async function gGet(c,id){ try{ return await DB.getDoc(c,id); }catch(e){ return null; } }
+async function gAuth(u){ const F=Fire; if(!DEMO) F.stop(); S.gGate=null;
+  try{ const g=await gGet("guests",u.uid);
+    if(!g){ const pid=G_PID0; if(!pid) return gGate("This device has no guest access. Scan the QR code you were given.");
+      const P=await gGet("guestPasses",pid), why=gJoinWhy(P); if(why) return gGate(why);
+      S.gJoin={pid,P,uid:u.uid}; S.user=null; S.ready=true; if((P.ask||"none")==="none") return gJoinGo(); return boot(); }
+    const P=await gGet("guestPasses",g.pass), why=gValid(g,P); if(why) return gGate(why);
+    S.user=gUser(u.uid,g,P); S.gJoin=null; S.gSeen=gSig(g,P); if(DEMO) Local.pull();
+    if(!P.p?.strength?.on && P.p?.staff?.on){ location.href="staff/"; return; }
+    if(!DEMO){ await gListen(); gWatch(u.uid,g.pass); }
+    S.ready=true; const r=routeFix(parseHash()); if(!allowed(r.v)) S.view=homeView(); boot(); gTrack(true);
+  }catch(e){ gGate("Guest access could not open: "+e.message); } }
+async function gJoinGo(){ const J=S.gJoin; if(!J) return; const ask=J.P.ask||"none", name=($("#gjName")?.value||"").trim(), phone=($("#gjPh")?.value||"").trim();
+  if(ask!=="none"&&name.length<3){ toast("Please type your name.",true); return; }
+  if(ask==="namephone"&&phone.replace(/\D/g,"").length<10){ toast("Please type your mobile number.",true); return; }
+  const d=gDev(), now=Date.now(), rec={pass:J.pid,name,phone,dev:d.dev,ua:d.ua,firstMs:now,lastMs:now,visits:0,mins:0};
+  try{ if(DEMO){ const P=await gGet("guestPasses",J.pid), why=gJoinWhy(P); if(why) return gGate(why);
+        await DB.apply({set:[{col:"guests",id:J.uid,data:rec},{col:"guestPasses",id:J.pid,data:{n:INC(1)},merge:"deep"}],upd:[],inc:[],noIdx:true,noUndo:true,noChk:true},true); }
+      else { const m=Fire.m, b=m.writeBatch(Fire.db); b.set(m.doc(Fire.db,"guests",J.uid),rec); b.update(m.doc(Fire.db,"guestPasses",J.pid),{n:m.increment(1)}); await b.commit(); }
+  }catch(e){ return gGate(/permission|insufficient/i.test(e.message)?"This QR code is full, has ended or has expired.":"Could not open: "+e.message); }
+  S.gJoin=null; gAuth({uid:J.uid}); }
+/* figures for a guest: only what his QR allows — the security rules refuse the rest */
+function gListen(){ const F=Fire, m=F.m, db=F.db, u=me(), sch=u.gSch||[], keep=c=>!sch.length||sch.includes(c);
+  const on=(q,f)=>F.unsub.push(m.onSnapshot(q,s=>{ if(!s.metadata.fromCache){ SYNC.last=Date.now(); SYNC.cache=false; } syncPaint(); f(s); },e=>{ if(e.code==="permission-denied"){ if(!F._gRe) F._gRe=setTimeout(()=>{ F._gRe=0; F.onAuth(F.auth.currentUser); },900); return; } SYNC.err=e.message; syncPaint(); }));
+  const data=d=>({id:d.id,...d.data({serverTimestamps:"estimate"})}); let done; const ready=new Promise(r=>done=r), got={}, g=k=>{ got[k]=1; if(got.s&&got.c&&got.t) done(); };
+  const perSch=(col,set)=>{ if(!sch.length) on(m.collection(db,col),q=>set(Object.fromEntries(q.docs.map(d=>[d.id,d.data()])))); else { const acc={}; for(const c of sch) on(m.doc(db,col,c),d=>{ if(d.exists()) acc[c]=d.data(); else delete acc[c]; set({...acc}); }); } };
+  on(m.doc(db,"settings","app"),d=>{ S.settings=d.data()||{}; g("s"); refresh(); });
+  on(m.collection(db,"schools"),q=>{ S.schools=Object.fromEntries(q.docs.filter(d=>keep(d.id)).map(d=>[d.id,data(d)])); g("c"); refresh(); });
+  perSch("strength",o=>{ S.strength=Object.fromEntries(Object.entries(o).map(([k,x])=>[k,{d:x.d||{},w:x.w||{},c:x.c||{}}])); g("t"); refresh(); });
+  perSch("bankStr",o=>{ S.bankStr=Object.fromEntries(Object.entries(o).map(([k,x])=>[k,{d:x.d||{},c:x.c||{},atMs:x.atMs}])); refresh(); });
+  perSch("dcare",o=>{ S.dcare=Object.fromEntries(Object.entries(o).map(([k,x])=>[k,{id:k,...x}])); refresh(); });
+  on(m.query(m.collection(db,"daily"),m.where("day",">=",isoDay(Date.now()-10*864e5))),q=>{ S.daily=Object.fromEntries(q.docs.map(d=>[d.id,d.data().s||{}])); refresh(); });
+  setTimeout(()=>on(m.query(m.collection(db,"snapshots"),m.where("day",">=",isoDay(Date.now()-400*864e5))),q=>{ S.snapshots=q.docs.map(data).sort((a,b)=>a.day.localeCompare(b.day)); refresh(); }),2000);
+  if(u.gNames){ const kS=x=>keep(x.school)||keep(x.from)||keep(x.to);
+    on(m.query(m.collection(db,"transactions"),m.where("at",">=",m.Timestamp.fromMillis(Date.now()-8*864e5))),q=>{ S.recentTx=q.docs.map(d=>{ const x=data(d); x.atMs=toMs(x.at); return x; }).filter(kS).sort((a,b)=>b.atMs-a.atMs); refresh(); });
+    on(m.query(m.collection(db,"transfers"),m.where("status","in",["pending","rejected","accept_wait"])),q=>{ S.transfers=q.docs.map(d=>{ const x=data(d); x.atMs=toMs(x.at); return x; }).filter(kS); refresh(); });
+    on(m.collection(db,"waiting"),q=>{ S.waiting=q.docs.map(d=>{ const x=data(d); x.atMs=toMs(x.at); return x; }).filter(w=>keep(w.school)&&w.session===sessOf(w.school)&&!w.deleted); refresh(); });
+    on(m.collection(db,"tfrapps"),q=>{ S.tfrapps=q.docs.map(d=>{ const x=data(d); x.atMs=toMs(x.at); return x; }).filter(t=>!t.deleted&&kS(t)); refresh(); }); }
+  return Promise.race([ready,sleep(9000)]); }
+const gSig=(g,P)=>JSON.stringify([g?.pass,!!g?.keep,!!g?.blocked,g?.until||0,P?.active!==false,P?.until||0,P?.p||null,!!P?.print,P?.label||""]);
+/* the QR is ended / changed / the guest is blocked → takes effect at once on the guest's screen */
+function gWatch(uid,pid){ const F=Fire, m=F.m, re=()=>{ clearTimeout(F._gW); F._gW=setTimeout(()=>gAuth({uid}),600); };
+  let a=null, b=null; const chk=()=>{ if(a===null||b===null) return; if(gSig(a,b)!==S.gSeen) re(); };
+  F.unsub.push(m.onSnapshot(m.doc(F.db,"guests",uid),d=>{ a=d.data()||null; chk(); },re));
+  F.unsub.push(m.onSnapshot(m.doc(F.db,"guestPasses",pid),d=>{ b=d.data()||null; chk(); },re)); }
+/* what the record keeps: visits, minutes, device; pages go to the activity log like everyone else's */
+let gBeat=0, gLastMove=Date.now();
+["click","keydown","scroll","touchstart","mousemove"].forEach(e=>addEventListener(e,()=>{ gLastMove=Date.now(); },{passive:true}));
+function gUpd(data){ const u=me(); if(!u.guest) return; DB.apply({set:[{col:"guests",id:u.uid,data,merge:"deep"}],upd:[],inc:[],noIdx:true,noUndo:true,noChk:true},true).catch(()=>{}); }
+function gTrack(first){ if(!isGuest()) return; if(first){ let k="apeis_gv_"+me().uid, fresh=true; try{ fresh=!sessionStorage.getItem(k); sessionStorage.setItem(k,"1"); }catch(e){} const d=gDev(); gUpd({lastMs:Date.now(),dev:d.dev,ua:d.ua,...(fresh?{visits:INC(1)}:{})}); }
+  if(!gBeat) gBeat=setInterval(()=>{ if(isGuest()&&document.visibilityState==="visible"&&Date.now()-gLastMove<5*60e3) gUpd({lastMs:Date.now(),mins:INC(1)}); },60e3); }
+addEventListener("beforeprint",()=>{ if(isGuest()) actLog("🖨 printed "+(VIEW_N[S.view]||S.view)); });
+{ const o=writeBook; writeBook=async function(name,...a){ if(isGuest()) actLog("⬇ downloaded "+String(name||"").slice(0,60)); return o.call(this,name,...a); }; }
+/* the activity log marks guests, so the Super Admin can list them */
+{ const o=actLog; actLog=function(v){ if(!isGuest()) return o(v); try{ const u=me(), now=Date.now(); if(actLast.v===v&&now-actLast.t<30e3) return; actLast={v,t:now}; const day=isoDay(now), hr=String(new Date().getHours()).padStart(2,"0");
+  DB.apply({set:[{col:"activity",id:u.uid+"_"+day,data:{uid:u.uid,name:u.name,role:"guest",g:u.pass,school:"",day,lastMs:now,last:TS,hours:{[hr]:INC(1)},views:{[v]:INC(1)},ev:{[String(now)]:v},...(v==="login"?{logins:INC(1)}:{})},merge:"deep"}],upd:[],inc:[],noIdx:true,quiet:1},true).catch(()=>{}); }catch(e){} }; }
+
+/* Firebase: an anonymous sign-in is a guest; a guest link opened with nobody signed in starts one */
+if(!DEMO){ const o=Fire.onAuth; Fire.onAuth=async function(u){
+  if(this.signingUp) return o.call(this,u);
+  if(u&&u.isAnonymous) return gAuth(u);
+  if(!u&&G_ARRIVE&&!this._gTried){ this._gTried=true; try{ await this.m.signInAnonymously(this.auth); }catch(e){ gGate("Guest access could not start ("+(e.code||e.message)+")."+(/operation-not-allowed|admin-restricted/.test(e.code||"")?" The Super Admin has to switch on Anonymous sign-in in Firebase (Authentication → Sign-in method).":"")); } return; }
+  if(u&&G_ARRIVE){ G_ARRIVE=false; setTimeout(()=>toast("You opened a guest QR while signed in as "+(u.email||"")+". To see what the guest sees, open it in a private window or another phone."),2500); }
+  return o.call(this,u); }; }
+/* Demo: a guest on this browser is kept under its own key */
+if(DEMO){ const o=Local.start.bind(Local); Local.start=async function(){ let gid=null; try{ gid=localStorage.getItem(this.KEY+"_guest"); }catch(e){}
+    if(G_ARRIVE&&!gid){ gid="g-"+gNewId().slice(0,10); try{ localStorage.setItem(this.KEY+"_guest",gid); localStorage.removeItem(this.KEY+"_who"); }catch(e){} }
+    if(gid&&(G_ARRIVE||!localStorage.getItem(this.KEY+"_who"))){ this.load(); this.pull(); return gAuth({uid:gid}); } return o(); };
+  const os=Local.signOut.bind(Local); Local.signOut=async function(){ if(isGuest()||S.gGate||S.gJoin){ try{ localStorage.removeItem(this.KEY+"_guest"); }catch(e){} S.gGate=null; S.gJoin=null; } return os(); };
+  const op=Local.pull.bind(Local); Local.pull=function(){ op(); S.gp=this.st.guestPasses||{}; S.guests=this.st.guests||{};
+    const u=me(); if(u.guest&&u.gSch?.length){ const k=c=>u.gSch.includes(c); S.schools=Object.fromEntries(Object.entries(S.schools).filter(([c])=>k(c))); S.recentTx=S.recentTx.filter(t=>k(t.school)); S.waiting=S.waiting.filter(w=>k(w.school)); }
+    if(u.guest&&!u.gNames){ S.recentTx=[]; S.transfers=[]; S.waiting=[]; S.tfrapps=[]; S.reqs=[]; } };
+}
+/* the Super Admin sees every QR and every guest live */
+{ const o=Fire.listen; Fire.listen=function(){ const r=o.call(this); if(isSA()){ const m=this.m, db=this.db;
+    this.unsub.push(m.onSnapshot(m.collection(db,"guestPasses"),q=>{ S.gp=Object.fromEntries(q.docs.map(d=>[d.id,{id:d.id,...d.data()}])); refresh(); },()=>{}));
+    this.unsub.push(m.onSnapshot(m.collection(db,"guests"),q=>{ S.guests=Object.fromEntries(q.docs.map(d=>[d.id,{id:d.id,...d.data()}])); refresh(); },()=>{})); } return r; }; }
+
+/* ---------- the guest's own screens ---------- */
+{ const o=boot; boot=function(...a){ if(!S.user&&(S.gGate||S.gJoin)&&S.ready){ $("#app").innerHTML=gGateHtml(); setTimeout(()=>$("#gjName")?.focus(),50); return; } const r=o.apply(this,a); if(isGuest()) gTrim(); return r; }; }
+function gGateHtml(){ const J=S.gJoin, P=J?.P, ask=P?.ask||"none";
+  return `<div class="login"><div class="panel" style="max-width:460px">${ST().logo?`<img src="${h(ST().logo)}" alt="" style="height:54px;display:block;margin:0 auto 8px">`:""}
+   <h2 style="margin:0 0 4px;text-align:center">${h(ST().org||"APEIs Peshawar Garrison")}</h2><p class="mute" style="text-align:center;margin:0 0 12px">🎟 Guest access</p>
+   ${S.gGate?`<div class="note" style="font-size:15px">${h(S.gGate.msg)}</div><p class="hint">If you need access, ask the person who gave you the QR code for a new one.</p><div class="row"><button class="btn" data-act="gHaveAcct">I have an account — sign in</button></div>`
+   :`<p style="font-size:15px"><b>${h(P.label||"Welcome")}</b></p>${P.welcome?`<p>${h(P.welcome)}</p>`:""}
+     <form data-form="gJoin">${ask!=="none"?`<div class="f"><label for="gjName">Your name</label><input id="gjName" autocomplete="name" required></div>`:""}${ask==="namephone"?`<div class="f"><label for="gjPh">Mobile number</label><input id="gjPh" type="tel" inputmode="tel" autocomplete="tel" placeholder="03xx-xxxxxxx" required></div>`:""}
+     <p class="hint">You will see the portal read-only, on this ${/Mobi|Android|iPhone/i.test(navigator.userAgent)?"phone":"computer"}. Your visits and the pages you open are recorded.${P.until?" Valid until "+h(fmtDT(P.until))+".":""}</p>
+     <div class="row"><button class="btn p" type="submit">Open the portal</button></div></form>`}</div></div>`; }
+/* a guest's menu: no account, password, messages or banner */
+function gTrim(){ for(const s of ['[data-act="myAcct"]','[data-act="pwDlg"]','[data-act="go"][data-id="mail"]','[data-act="myHero"]','[data-act="switchUser"]']) document.querySelectorAll("#umenu "+s).forEach(x=>x.remove());
+  if(!canPR()) document.querySelectorAll('#umenu [data-act="freeform"]').forEach(x=>x.remove()); const so=$('#umenu [data-act="signOut"]'); if(so){ so.dataset.act="gLeave"; so.textContent="⏻ Leave guest access on this device"; }
+  const w=$("#umenu .umenu-who small"); if(w) w.textContent="Guest (read-only)"+(me().gp?.label?" · "+me().gp.label:""); }
+{ const o=whoLabel; whoLabel=function(){ return isGuest()?"🎟 "+h(me().gname||"Guest"):o(); }; }
+{ for(const p of PORTALS){ const f=p.show; p.show=()=>isGuest()?!!me().gp?.p?.staff?.on&&/staff/.test(p.url):f(); } }
+
+/* ---------- 🎟 the Super Admin's page ---------- */
+HIDDEN.push(["guests",()=>isSA()]); VIEW_N.guests="Guest access";
+{ const o=gotoItems; gotoItems=function(){ const I=o(); if(isSA()) I.unshift({l:"🎟 Guest access — QR codes for visitors",v:"guests",p:""}); return I; }; }
+{ const o=boot; boot=function(...a){ const r=o.apply(this,a); if(isSA()&&!document.querySelector('#umenu [data-id="guests"]')){ const m=document.querySelector('#umenu [data-act="go"][data-id="mail"]'); m?.insertAdjacentHTML("afterend",`<button data-act="go" data-id="guests" role="menuitem">🎟 Guest access (QR codes)</button>`); } return r; }; }
+function gQrSvg(text,px){ const q=qrcode(0,"M"); q.addData(text); q.make(); const n=q.getModuleCount(), m=4, N=n+2*m; let d="";
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(q.isDark(r,c)) d+=`M${c+m} ${r+m}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${N} ${N}" width="${px}" height="${px}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="${N}" height="${N}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`; }
+const gAll = () => Object.entries(S.gp||{}).map(([id,p])=>({...p,id})).sort((a,b)=>(b.atMs||0)-(a.atMs||0));
+const gOf = pid => Object.entries(S.guests||{}).map(([id,g])=>({id,...g})).filter(g=>g.pass===pid).sort((a,b)=>(b.lastMs||0)-(a.lastMs||0));
+const gAccess = g => { const P=S.gp?.[g.pass]; return g.blocked?["Blocked","#b91c1c"]:g.until&&g.until<Date.now()?["Ended","#64748b"]:g.keep?["Kept ✓","#7c3aed"]:gPassState(P)==="open"||gPassState(P)==="full"?["Active","#16a34a"]:["Ended with the QR","#64748b"]; };
+function gScope(P){ return G_PORTALS.map(gp=>{ const x=P.p?.[gp.k]; if(!x?.on) return `<span class="mute">${h(gp.name)}: off</span>`;
+  const pg=(x.pages||[]).map(k=>gp.pages.find(q=>q[0]===k)).filter(q=>q&&(x.mode==="names"||!q[2])).map(q=>q[1]);
+  return `<b>${h(gp.name)}</b>: ${x.mode==="names"?"view-only with names":"figures only"} · ${x.sch?.length?h(x.sch.join(", ")):"all schools"} · ${h(pg.join(", ")||"no pages")}`; }).join("<br>"); }
+VIEWS.guests = {
+  shell:()=>`<div class="panel"><div class="ph"><h2>🎟 Guest access — QR codes</h2><div class="pills"><button class="btn s p" data-act="gNew">＋ New guest QR</button></div></div>
+    <p class="hint" style="margin-top:0">Make a QR code, choose exactly what it shows and for how many people, and share it. Whoever scans it sees the portal read-only on that phone or computer — no password. <b>End</b> a QR at any time: everyone on it loses access at once, except the people you tick to <b>keep</b>. Each guest's visits, minutes and pages are recorded below.</p>
+    ${DEMO?"":`<p class="mini mute">Needs <b>Anonymous</b> sign-in switched on once in Firebase (Authentication → Sign-in method) and the v4.50 security rules.</p>`}<div id="gBody"></div></div>`,
+  regions:{ gBody(){ const L=gAll(), f=S.params.gf||"live", sel=S.params.gp;
+    const LL=L.filter(P=>f==="all"||(f==="live"?["open","full"].includes(gPassState(P)):!["open","full"].includes(gPassState(P))));
+    const pill=(k,l,n)=>`<button class="pill ${f===k?"on":""}" data-act="setP" data-p="gf=${k}">${l} (${n})</button>`, live=L.filter(P=>["open","full"].includes(gPassState(P))).length;
+    const allG=Object.keys(S.guests||{}).length;
+    return `<div class="pills" style="gap:4px;margin:6px 0">${pill("live","Active",live)}${pill("old","Ended / expired",L.length-live)}${pill("all","All",L.length)}<span class="mini mute" style="margin-left:auto">${allG} guest${allG===1?"":"s"} in all · <a href="#" data-act="gActAll">📊 Pages viewed by guests</a></span></div>
+    ${LL.map(P=>{ const st=G_ST[gPassState(P)], G=gOf(P.id), open=sel===P.id;
+      return `<div class="gcard ${open?"on":""}" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin:8px 0;display:flex;gap:12px;flex-wrap:wrap">
+        <button class="gqr" data-act="gQR" data-id="${h(P.id)}" title="Show the QR to share" style="border:0;background:#fff;padding:0;cursor:pointer">${gQrSvg(gLink(P.id),96)}</button>
+        <div style="flex:1;min-width:230px"><div><b style="font-size:16px">${h(P.label||"Guest QR")}</b> <span class="tag" style="background:${st[1]};color:#fff">${st[0]}</span></div>
+         <div class="mini" style="margin:3px 0">Made ${h(fmtDT(P.atMs))} · ${P.until?(P.until<Date.now()?"expired ":"expires ")+h(fmtDT(P.until)):"no expiry"} · <b>${P.n||0}</b> of ${P.max?P.max:"unlimited"} people joined · asks: ${h(G_ASK[P.ask||"none"].split(" —")[0])} · print/download: ${P.print?"allowed":"no"}${P.endedMs?` · ended ${h(fmtDT(P.endedMs))}`:""}</div>
+         <div class="mini">${gScope(P)}</div>
+         <div class="pills" style="gap:4px;margin-top:6px;flex-wrap:wrap"><button class="btn s p" data-act="gQR" data-id="${h(P.id)}">🔳 QR & share</button><button class="btn s" data-act="gEdit" data-id="${h(P.id)}">✎ Change</button>
+          ${P.active===false?`<button class="btn s" data-act="gReopen" data-id="${h(P.id)}">▶ Reopen</button>`:`<button class="btn s r" data-act="gEnd" data-id="${h(P.id)}">⏹ End now…</button>`}
+          <button class="btn s" data-act="gCopy" data-id="${h(P.id)}">➕ New QR like this</button><button class="btn s" data-act="setP" data-p="gp=${open?"":h(P.id)}">${open?"▴ Hide":"▾"} guests (${G.length})</button>${P.active===false?`<button class="btn s" data-act="gDel" data-id="${h(P.id)}" title="Delete this QR and its guests' records">🗑</button>`:""}</div>
+         ${open?gGuestTbl(G):""}</div></div>`; }).join("")||`<p class="mute" style="padding:12px">${L.length?"None here.":"No guest QR codes yet — press ＋ New guest QR."}</p>`}`; } },
+  after:()=>{ if(!S.gp&&DEMO) Local.pull(); }
+};
+function gGuestTbl(G){ if(!G.length) return `<p class="mini mute" style="margin-top:8px">Nobody has joined with this QR yet.</p>`;
+  return `<div class="scroll" style="margin-top:8px"><table><tr><th>#</th><th>Guest</th><th>Mobile</th><th>Device</th><th>Joined</th><th>Last seen</th><th class="n">Visits</th><th class="n">Minutes</th><th>Access</th><th></th></tr>
+   ${G.map((g,i)=>{ const a=gAccess(g); return `<tr><td class="mute">${i+1}</td><td><b>${h(g.name||"(no name asked)")}</b></td><td>${h(g.phone||"")}</td><td class="mini">${h(g.dev||"")}</td><td class="mini">${h(fmtDT(g.firstMs))}</td><td class="mini">${h(fmtDT(g.lastMs))}</td><td class="n">${g.visits||0}</td><td class="n">${g.mins||0}</td>
+     <td><span class="tag" style="background:${a[1]};color:#fff">${a[0]}</span></td><td style="white-space:nowrap"><button class="btn s" data-act="gKeep" data-id="${h(g.id)}" title="${g.keep?"Stop keeping — ends with the QR":"Keep — stays in when the QR ends"}">${g.keep?"☆ Unkeep":"★ Keep"}</button>
+     <button class="btn s ${g.blocked?"":"r"}" data-act="gBlock" data-id="${h(g.id)}">${g.blocked?"↺ Unblock":"⛔ Block"}</button><button class="btn s" data-act="gAct" data-id="${h(g.id)}">📊 Pages</button></td></tr>`; }).join("")}</table></div>`; }
+
+/* ---------- making / changing a QR ---------- */
+function gForm(P0, copy){ const P=P0||{p:{strength:{on:true,mode:"fig",pages:["dash","students","reports"],sch:[]},staff:{on:false,mode:"fig",pages:["dash","posts"],sch:[]}},ask:"name"}, sc=schoolList();
+  const exp=P.until?new Date(P.until-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16):"";
+  modal(`<h3>${P0&&!copy?"✎ Change guest QR":"🎟 New guest QR"+(copy?" — same settings":"")}</h3>
+   <form data-form="gSave" data-id="${P0&&!copy?h(P0.id):""}" style="max-height:72vh;overflow:auto;padding-right:4px">
+   <div class="f"><label for="gLabel">Name of this QR (you and the guest see it)</label><input id="gLabel" required maxlength="80" value="${h(copy?"":P.label||"")}" placeholder="e.g. Inspection team visit, Dec 2026"></div>
+   <div class="f"><label for="gMax">How many people may join with it?</label><div style="display:flex;gap:8px;align-items:center"><input id="gMax" type="number" min="1" max="5000" style="width:110px" value="${P0&&!copy&&P.max?h(P.max):""}" ${P0&&!copy&&!P.max?"disabled":""} placeholder="e.g. 3"><label class="mini" style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="gNoMax" ${P0&&!copy&&!P.max?"checked":""} onchange="gMax.disabled=this.checked"> no limit</label></div>
+     <p class="hint">Each phone or computer that opens the QR counts as one person. When the number is reached the QR stops letting new people in; those already in carry on.${P0&&!copy?` Already joined: <b>${P.n||0}</b>.`:""}</p></div>
+   <div class="f"><label for="gExp">Valid until</label><div style="display:flex;gap:6px;flex-wrap:wrap"><select id="gExpQ" onchange="if(this.value){const d=new Date(Date.now()+Number(this.value)*36e5-new Date().getTimezoneOffset()*6e4);gExp.value=d.toISOString().slice(0,16);}else gExp.value='';"><option value="">${exp?"(as set)":"No expiry — until I end it"}</option>${exp?`<option value="">No expiry — until I end it</option>`:""}<option value="2">2 hours</option><option value="24">1 day</option><option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option></select><input id="gExp" type="datetime-local" value="${h(exp)}"></div></div>
+   <div class="f"><label for="gAsk">Ask the guest the first time</label><select id="gAsk">${Object.entries(G_ASK).map(([k,v])=>`<option value="${k}" ${(P.ask||"name")===k?"selected":""}>${h(v)}</option>`).join("")}</select></div>
+   <div class="f"><label for="gWel">Welcome line on the guest's first screen (optional)</label><input id="gWel" maxlength="200" value="${h(P.welcome||"")}"></div>
+   <label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" id="gPrint" ${P.print?"checked":""}> May print and download (otherwise view only)</label>
+   ${G_PORTALS.map(gp=>{ const x=P.p?.[gp.k]||{on:false,mode:"fig",pages:[],sch:[]}; return `<fieldset style="border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin:8px 0" data-gpo="${gp.k}">
+     <legend><label style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" data-gk="on" ${x.on?"checked":""}> ${h(gp.name)}</label></legend>
+     <div style="display:flex;gap:12px;flex-wrap:wrap"><label><input type="radio" name="gm_${gp.k}" value="fig" ${x.mode!=="names"?"checked":""} data-gk="mode"> <b>Figures only</b> — numbers, tables & charts; no names, phones or CNICs</label><label><input type="radio" name="gm_${gp.k}" value="names" ${x.mode==="names"?"checked":""} data-gk="mode"> <b>View-only with names</b> — like a Viewer account</label></div>
+     <div class="mini" style="margin-top:6px">Pages:</div><div style="display:flex;gap:4px 12px;flex-wrap:wrap">${gp.pages.map(([k,l,nm])=>`<label class="mini"><input type="checkbox" data-gpg="${k}" ${(x.pages||[]).includes(k)?"checked":""}> ${h(l)}${nm?" <i class='mute'>(names)</i>":""}</label>`).join("")}</div>
+     <div class="mini" style="margin-top:6px">Schools <span class="mute">(none ticked = all)</span>:</div><div style="display:flex;gap:4px 12px;flex-wrap:wrap">${sc.map(s=>`<label class="mini"><input type="checkbox" data-gsc="${h(s.code)}" ${(x.sch||[]).includes(s.code)?"checked":""}> ${h(s.code)}</label>`).join("")}</div></fieldset>`; }).join("")}
+   <p class="hint">Pages marked <i>(names)</i> open only with “View-only with names”. A guest never adds, changes or deletes anything.</p>
+   <div class="row"><button class="btn" type="button" data-act="closeModal">Cancel</button><button class="btn p" type="submit">${P0&&!copy?"Save changes":"Make the QR"}</button></div></form>`); }
+async function gSave(f){ const id=f.dataset.id, label=$("#gLabel").value.trim(), noMax=$("#gNoMax").checked, max=Math.round(Number($("#gMax").value)||0);
+  if(!label) return toast("Give the QR a name.",true); if(!noMax&&max<1) return toast("Type how many people may join, or tick “no limit”.",true);
+  const p={}; for(const gp of G_PORTALS){ const fs=f.querySelector(`[data-gpo="${gp.k}"]`); p[gp.k]={on:fs.querySelector('[data-gk="on"]').checked,mode:fs.querySelector('[data-gk="mode"]:checked')?.value||"fig",pages:[...fs.querySelectorAll("[data-gpg]:checked")].map(x=>x.dataset.gpg),sch:[...fs.querySelectorAll("[data-gsc]:checked")].map(x=>x.dataset.gsc)}; }
+  if(!Object.values(p).some(x=>x.on&&x.pages.length)) return toast("Tick at least one portal and one page.",true);
+  const ex=$("#gExp").value, until=ex?new Date(ex).getTime():0; if(until&&until<Date.now()) return toast("“Valid until” is already past.",true);
+  const data={label,max:noMax?0:max,until,ask:$("#gAsk").value,welcome:$("#gWel").value.trim(),print:$("#gPrint").checked,p};
+  if(id){ await DB.apply({set:[{col:"guestPasses",id,data,merge:true}],upd:[],inc:[],noIdx:true},true); closeModal(); toast("Saved — guests on this QR see the change at once."); return; }
+  const nid=gNewId(); await DB.apply({set:[{col:"guestPasses",id:nid,data:{...data,n:0,active:true,by:me().uid,byName:me().name||"",atMs:Date.now()}}],upd:[],inc:[],noIdx:true},true);
+  closeModal(); if(DEMO) Local.pull(); setParams({gf:"live"},true); setTimeout(()=>gQRDlg(nid),150); }
+function gQRDlg(id){ const P=S.gp?.[id]; if(!P) return; const L=gLink(id);
+  modal(`<h3>🔳 ${h(P.label)}</h3><div style="text-align:center">${gQrSvg(L,260)}<p class="mini" style="word-break:break-all;margin:6px 0">${h(L)}</p>
+   <p class="mini mute">${P.until?"Valid until "+h(fmtDT(P.until))+" · ":""}${P.max?P.max+" "+(P.max===1?"person":"people"):"No limit on people"}${P.n?` · ${P.n} joined`:""}</p></div>
+   <div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn" data-act="gLinkCopy" data-id="${h(id)}">📋 Copy link</button><button class="btn" data-act="gPng" data-id="${h(id)}">⬇ Picture (PNG)</button>${navigator.share?`<button class="btn" data-act="gShare" data-id="${h(id)}">📤 Share…</button>`:""}<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent((P.label||"Guest access")+" — open: "+L)}">🟢 WhatsApp</a><button class="btn" data-act="closeModal">Close</button></div>
+   <p class="hint">Anyone who has this code or link can join until it is full, expires or you end it — share it only with the people you mean.</p>`); }
+async function gPngBlob(id){ const P=S.gp[id], L=gLink(id), q=qrcode(0,"M"); q.addData(L); q.make(); const n=q.getModuleCount(), W=720, cs=Math.floor(560/(n+8)), qs=cs*(n+8), c=document.createElement("canvas"); c.width=W; c.height=qs+250;
+  const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,c.width,c.height); x.fillStyle="#0f172a"; x.textAlign="center"; x.font="bold 30px Segoe UI, Arial"; x.fillText(ST().org||"APEIs Peshawar Garrison",W/2,50); x.font="22px Segoe UI, Arial"; x.fillText("🎟 Guest access — "+(P.label||"").slice(0,48),W/2,90);
+  const ox=(W-qs)/2, oy=110; x.fillStyle="#000"; for(let r=0;r<n;r++) for(let k=0;k<n;k++) if(q.isDark(r,k)) x.fillRect(ox+(k+4)*cs,oy+(r+4)*cs,cs,cs);
+  x.fillStyle="#334155"; x.font="20px Segoe UI, Arial"; x.fillText("Scan with the phone camera"+(P.until?" · valid until "+fmtDT(P.until):""),W/2,oy+qs+40); x.font="15px Segoe UI, Arial"; x.fillText(L,W/2,oy+qs+75);
+  return await new Promise(r=>c.toBlob(r,"image/png")); }
+function gEndDlg(id, after){ const P=S.gp?.[id], G=gOf(id).filter(g=>!g.blocked);
+  modal(`<h3>⏹ End “${h(P.label)}”</h3><p>Everyone who joined with this QR loses access at once, and the QR stops working. <b>Tick the people to keep</b> — they carry on with the same pages until you block them.</p>
+   ${G.length?`<div class="rcpt" style="max-height:260px">${G.map(g=>`<label><input type="checkbox" data-gkeep="${h(g.id)}" ${g.keep?"checked":""}> <b>${h(g.name||"(no name)")}</b> <span class="mini mute">${h(g.phone||"")} · ${h(g.dev||"")} · last seen ${h(fmtDT(g.lastMs))}</span></label>`).join("")}</div>`:`<p class="mute">Nobody has joined yet.</p>`}
+   <div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn r" id="gEndGo">End the QR${G.length?" (keep ticked)":""}</button></div>`);
+  $("#gEndGo").onclick=async()=>{ const keep=new Set([...document.querySelectorAll("[data-gkeep]:checked")].map(x=>x.dataset.gkeep)); const set=[{col:"guestPasses",id,data:{active:false,endedMs:Date.now(),endedBy:me().name||""},merge:true}];
+    for(const g of G) if(!!g.keep!==keep.has(g.id)) set.push({col:"guests",id:g.id,data:{keep:keep.has(g.id)},merge:true});
+    closeModal(); try{ await DB.apply({set,upd:[],inc:[],noIdx:true},true); toast(`QR ended${keep.size?` — ${keep.size} kept`:""}.`); after&&after(); }catch(e){ toast(e.message,true); } }; }
+async function gActDlg(uids, title){ modal(`<h3>📊 ${h(title)}</h3><div id="gActB"><p class="mute">Loading…</p></div><div class="row"><button class="btn" data-act="closeModal">Close</button></div>`, "wide");
+  let A=[]; try{ A=(await DB.query("activity","role","==","guest")).filter(a=>!uids||uids.includes(a.uid)); }catch(e){ $("#gActB").innerHTML=`<p class="note">${h(e.message)}</p>`; return; }
+  const V={}, per={}; for(const a of A){ for(const [k,n] of Object.entries(a.views||{})) V[k]=(V[k]||0)+n; per[a.uid] ||= {days:new Set(),n:0,ev:[]}; per[a.uid].days.add(a.day); per[a.uid].n+=Object.values(a.views||{}).reduce((s,x)=>s+x,0); for(const [t,v] of Object.entries(a.ev||{})) per[a.uid].ev.push([+t,v]); }
+  const nm=v=>VIEW_N[v]||PAGE_LIST().find(x=>x[0]===v)?.[1]||v, gn=uid=>S.guests?.[uid]?.name||"(no name)";
+  const ev=Object.entries(per).flatMap(([u,x])=>x.ev.map(e=>[...e,u])).sort((a,b)=>b[0]-a[0]).slice(0,300);
+  $("#gActB").innerHTML=A.length?`<div style="display:flex;gap:16px;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>Pages opened</b><table>${Object.entries(V).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<tr><td>${h(nm(k))}</td><td class="n">${n}</td></tr>`).join("")}</table></div>
+     ${uids&&uids.length===1?"":`<div style="flex:1;min-width:220px"><b>By guest</b><table><tr><th>Guest</th><th class="n">Days</th><th class="n">Pages</th></tr>${Object.entries(per).sort((a,b)=>b[1].n-a[1].n).map(([u,x])=>`<tr><td>${h(gn(u))}</td><td class="n">${x.days.size}</td><td class="n">${x.n}</td></tr>`).join("")}</table></div>`}</div>
+     <b style="display:block;margin-top:10px">Timeline (latest first)</b><div class="scroll" style="max-height:300px"><table>${ev.map(([t,v,u])=>`<tr><td class="mini">${h(fmtDT(t))}</td>${uids&&uids.length===1?"":`<td>${h(gn(u))}</td>`}<td>${h(nm(v))}</td></tr>`).join("")}</table></div>`:`<p class="mute">No pages opened yet.</p>`; }
+Object.assign(EXTRA_ACT,{
+  gNew: () => gForm(null), gEdit: el => gForm(S.gp[el.dataset.id]), gQR: el => gQRDlg(el.dataset.id),
+  gCopy: el => { const P=S.gp[el.dataset.id]; gForm({...P,label:""},true); },
+  gEnd: el => gEndDlg(el.dataset.id),
+  gReopen: el => ask("Reopen this QR?","Everyone who joined with it gets access again, and new people may join (up to the limit). Check “Valid until” with ✎ Change if it has expired.","Reopen",async()=>{ await DB.apply({set:[{col:"guestPasses",id:el.dataset.id,data:{active:true,endedMs:0},merge:true}],upd:[],inc:[],noIdx:true},true); toast("Reopened."); }),
+  gDel: el => { const id=el.dataset.id, G=gOf(id); ask("Delete this QR?",`The QR and the records of its ${G.length} guest${G.length===1?"":"s"} are removed for ever (their page history stays in the activity log). Kept guests lose access too.`,"Delete",async()=>{ await DB.apply({set:[],upd:[],inc:[],del:[{col:"guestPasses",id},...G.map(g=>({col:"guests",id:g.id}))],noIdx:true},true); toast("Deleted."); }); },
+  gKeep: el => { const g=S.guests[el.dataset.id]; DB.apply({set:[{col:"guests",id:el.dataset.id,data:{keep:!g.keep},merge:true}],upd:[],inc:[],noIdx:true},true).then(()=>toast(g.keep?"No longer kept — ends with the QR.":"Kept — stays in when the QR ends.")); },
+  gBlock: el => { const g=S.guests[el.dataset.id]; DB.apply({set:[{col:"guests",id:el.dataset.id,data:{blocked:!g.blocked,blockedMs:Date.now()},merge:true}],upd:[],inc:[],noIdx:true},true).then(()=>toast(g.blocked?"Unblocked.":"Blocked — the guest is out at once.")); },
+  gAct: el => gActDlg([el.dataset.id], "Pages viewed — "+(S.guests[el.dataset.id]?.name||"guest")),
+  gActAll: (el,e) => { e?.preventDefault?.(); gActDlg(null,"Pages viewed by all guests"); },
+  gLinkCopy: el => navigator.clipboard.writeText(gLink(el.dataset.id)).then(()=>toast("Link copied."),()=>toast("Could not copy — select the link and copy it.",true)),
+  gPng: async el => { const b=await gPngBlob(el.dataset.id), a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="Guest_QR_"+(S.gp[el.dataset.id].label||"").replace(/[^\w]+/g,"_").slice(0,40)+".png"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); },
+  gShare: async el => { const id=el.dataset.id, P=S.gp[id]; try{ const b=await gPngBlob(id), file=new File([b],"Guest_QR.png",{type:"image/png"}); const d={title:P.label,text:(P.label||"Guest access")+" — open: "+gLink(id)}; if(navigator.canShare?.({files:[file]})) d.files=[file]; else d.url=gLink(id); await navigator.share(d); }catch(e){ if(e.name!=="AbortError") toast(e.message,true); } },
+  gHaveAcct: async () => { try{ localStorage.removeItem(G_KEY); }catch(e){} G_ARRIVE=false; S.gGate=null; S.gJoin=null; await DB.signOut(); if(DEMO){ S.user=null; boot(); } },
+  gLeave: () => ask("Leave guest access?","You will be signed out on this device. To come back you will need a new QR code (or the same one, if it still has room).","Leave",async()=>{ try{ localStorage.removeItem(G_KEY); }catch(e){} G_ARRIVE=false; await DB.signOut(); location.hash=""; })
+});
+Object.assign(EXTRA_FORMS,{ gJoin: () => gJoinGo(), gSave: f => gSave(f) });
+if(DEMO) window.__T={S,me,DB};   // demo only: lets the automatic tests look inside
+
+/* =====================================================================
+   v4.51 — 👤 Other staff accounts (Sports Teacher, CCA Coordinator, Librarian…)
+   Role "staff": one school, no class. What each can see is set per post by the Super Admin:
+     mail = messages & announcements only · fig = + own school's figures · stu = + own school's student records (read-only)
+   ===================================================================== */
+const STAFF_ACC = {mail:"Messages & announcements only", fig:"+ own school's figures (no names)", stu:"+ own school's student records (read-only)"};
+const OP_DEF = [{n:"Sports Teacher",c:"sports",a:"fig"},{n:"CCA Coordinator",c:"cca",a:"fig"},{n:"Exam Coordinator",c:"exam",a:"fig"},{n:"Librarian",c:"library",a:"mail"},{n:"IT / Computer Teacher",c:"it",a:"fig"},{n:"Counsellor",c:"counsel",a:"stu"}];
+const otherPosts = () => Array.isArray(ST().otherPosts) ? ST().otherPosts : OP_DEF;
+ROLE_HELP.push(["staff","One school, no class (Sports Teacher, CCA Coordinator…). Messages & announcements; and — as set for the post — the school's figures, or its student records read-only."]);
+ANN_AUD.push(["staff","Other staff (sports, CCA, …)"]);
+{ const o=annAudOk; annAudOk=function(a,u){ return a.aud==="staff" ? u.role==="staff" : o(a,u); }; }
+/* pages: the post's access decides; withdrawn pages (🚫) still apply */
+const STAFF_PAGES = {mail:["mail"], fig:["dash","mail"], stu:["dash","students","mail","find","student","drill"]};
+const staffMay = k => (STAFF_PAGES[me().acc||"fig"]||STAFF_PAGES.fig).includes(k);
+for(const n of NAV){ const f=n[2]; n[2]=()=>role()==="staff"?staffMay(n[0])&&!blocked(n[0]):f(); }
+for(const n of HIDDEN){ const f=n[1]; n[1]=()=>role()==="staff"?staffMay(n[0])&&!blocked(n[0]):f(); }
+if(!NAV.some(n=>n[0]==="mail")) NAV.push(["mail","📨 Messages",()=>role()==="staff"]);
+for(const p of PORTALS){ const f=p.show; p.show=()=>role()!=="staff"&&f(); }
+/* figures for such an account: its own school only — names only when the post allows student records */
+{ const o=Fire.listen; Fire.listen=function(){ if(role()!=="staff") return o.call(this); const m=this.m, db=this.db, sc=me().school, acc=me().acc||"fig";
+    const on=(q,f)=>this.unsub.push(m.onSnapshot(q,s=>{ if(!s.metadata.fromCache){ SYNC.last=Date.now(); SYNC.cache=false; } syncPaint(); f(s); },e=>{ SYNC.err=e.message; syncPaint(); }));
+    let done; const ready=new Promise(r=>done=r), got={}, g=k=>{ got[k]=1; if(got.s&&got.c) done(); };
+    on(m.doc(db,"settings","app"),d=>{ S.settings=d.data()||{}; g("s"); if(lockFor(S.user,S.settings)){ this.onAuth(this.auth.currentUser); return; } refresh(); });
+    on(m.collection(db,"schools"),q=>{ S.schools=Object.fromEntries(q.docs.filter(d=>d.id===sc).map(d=>[d.id,{id:d.id,...d.data()}])); g("c"); refresh(); });
+    if(acc!=="mail"){
+      on(m.doc(db,"strength",sc),d=>{ const x=d.data()||{}; S.strength={[sc]:{d:x.d||{},w:x.w||{},c:x.c||{}}}; refresh(); });
+      on(m.doc(db,"bankStr",sc),d=>{ const x=d.data(); S.bankStr=x?{[sc]:{d:x.d||{},c:x.c||{},atMs:x.atMs}}:{}; refresh(); });
+      on(m.doc(db,"dcare",sc),d=>{ S.dcare=d.exists()?{[sc]:{id:sc,...d.data()}}:{}; refresh(); });
+      on(m.query(m.collection(db,"daily"),m.where("day",">=",isoDay(Date.now()-10*864e5))),q=>{ S.daily=Object.fromEntries(q.docs.map(d=>[d.id,d.data().s||{}])); refresh(); });
+      setTimeout(()=>on(m.query(m.collection(db,"snapshots"),m.where("day",">=",isoDay(Date.now()-400*864e5))),q=>{ S.snapshots=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.day.localeCompare(b.day)); refresh(); }),2000); }
+    if(acc==="stu") on(m.doc(db,"stuIdx",sc),d=>{ S.idx={[sc]:(d.data()||{}).i||{}}; refresh(); });
+    this.mailOn(m,db); return Promise.race([ready,sleep(9000)]); }; }
+if(DEMO){ const op=Local.pull.bind(Local); Local.pull=function(){ op(); if(role()!=="staff") return; const sc=me().school, acc=me().acc||"fig";
+    S.schools=Object.fromEntries(Object.entries(S.schools).filter(([c])=>c===sc)); S.recentTx=[]; S.transfers=[]; S.waiting=[]; S.tfrapps=[]; S.reqs=[]; S.dcReq=[];
+    if(acc==="mail"){ S.strength={}; S.bankStr={}; S.daily={}; S.snapshots=[]; } if(acc!=="stu") S.idx={}; }; }
+/* Users list: the access of the post can be changed per person */
+{ const o=uWingCell; uWingCell=function(u){ let x=o(u); if(u.role==="staff") x+=`<div style="margin-top:4px"><span class="mini">${h(u.appt||"Other post")}</span><select class="in" data-uf="acc" data-id="${h(u.uid)}" title="What this account may see">${Object.entries(STAFF_ACC).map(([k,v])=>`<option value="${k}" ${(u.acc||"fig")===k?"selected":""}>${h(v)}</option>`).join("")}</select></div>`; return x; }; }
+
+/* ---------- 👥 bulk: other posts, per school ---------- */
+{ const o=bulkPlan; bulkPlan=function(){ const out=o(), B=S.bulk||{}; if(B.op===false) return out; const codes=B.codes||schoolList(true).map(s=>s.code), have=new Set((S.users||[]).map(u=>String(u.email||"").toLowerCase()));
+    for(const code of codes){ if(!S.schools[code]) continue; const c0=loginOf(code);
+      for(const p of otherPosts()){ const n=Math.max(0,Math.round(Number(p.per?.[code])||0)); for(let i=1;i<=n;i++){ const login=`${c0}.${loginOf(p.c||p.n)}${n>1?"-"+i:""}`;
+        out.push({login,name:`${p.n} ${code}${n>1?" "+i:""}`,role:"staff",school:code,wing:"Whole school / office",appt:p.n,acc:p.a||"fig",have:have.has(asEmail(login).toLowerCase())}); } } }
+    return out; }; }
+function opPanel(){ const B=S.bulk||{}, sch=schoolList(true), codes=B.codes||sch.map(s=>s.code), L=S.opEdit||(S.opEdit=JSON.parse(JSON.stringify(otherPosts())));
+  return `<div class="panel" id="opBox"><h2>👤 Other posts — Sports Teacher, CCA Coordinator, Librarian…</h2>
+   <p class="hint" style="margin-top:0">Staff who have no class of their own. List the posts, say <b>how many in each school</b> and <b>what the post may see</b>, then press <b>Save</b>. They are then made with the button above (tick “Other posts”), with login slips like the rest. You can change one person's access later in <b>Users</b>.</p>
+   <div class="scroll"><table><tr><th>Post</th><th>Login word</th><th>May see</th>${codes.map(c=>`<th class="n">${h(c)}</th>`).join("")}<th></th></tr>
+   ${L.map((p,i)=>`<tr><td><input class="in" data-op="n" data-i="${i}" value="${h(p.n)}" style="min-width:150px"></td><td><input class="in" data-op="c" data-i="${i}" value="${h(p.c||"")}" style="width:90px" placeholder="sports"></td>
+     <td><select class="in" data-op="a" data-i="${i}">${Object.entries(STAFF_ACC).map(([k,v])=>`<option value="${k}" ${(p.a||"fig")===k?"selected":""}>${h(v)}</option>`).join("")}</select></td>
+     ${codes.map(c=>`<td><input class="in num" type="number" min="0" max="20" style="width:56px" data-op="per" data-c="${h(c)}" data-i="${i}" value="${h(p.per?.[c]||"")}" placeholder="0"></td>`).join("")}<td><button class="btn s" data-act="opDel" data-i="${i}" title="Remove this post">✕</button></td></tr>`).join("")}</table></div>
+   <div class="row" style="justify-content:flex-start;gap:6px"><button class="btn s" data-act="opAdd">＋ Add a post</button><button class="btn s p" data-act="opSave">Save the list</button>${Array.isArray(ST().otherPosts)?"":`<span class="mini mute">Suggested posts — not saved yet.</span>`}</div>
+   <p class="mini mute">Logins look like <code>gaps.sports</code>, or <code>gaps.sports-1</code>, <code>gaps.sports-2</code> when a school has more than one. Removing a post here does not remove accounts already made.</p></div>`; }
+{ const o=SETUP.bulk; SETUP.bulk=(...a)=>{ const B=S.bulk||{}; let x=o(...a);
+    x=x.replace(/(<label class="pill"><input type="checkbox" data-bk="pr"[^>]*> Principals<\/label>)/,`$1<label class="pill"><input type="checkbox" data-bk="op" ${B.op!==false?"checked":""}> Other posts (below)</label>`)
+       .replace("👥 Bulk accounts — class teachers, section heads, principals","👥 Bulk accounts — class teachers, section heads, principals, other posts");
+    return x+opPanel(); }; }
+document.addEventListener("input",e=>{ const t=e.target, k=t.dataset?.op; if(!k||!S.opEdit) return; const p=S.opEdit[+t.dataset.i]; if(!p) return;
+  if(k==="per"){ (p.per ||= {})[t.dataset.c]=Math.max(0,Math.round(Number(t.value)||0)); } else p[k]=k==="c"?loginOf(t.value):t.value; });
+document.addEventListener("change",e=>{ if(e.target.dataset?.op==="a"){ const p=S.opEdit?.[+e.target.dataset.i]; if(p) p.a=e.target.value; } });
+Object.assign(EXTRA_ACT,{
+  opAdd: () => { S.opEdit.push({n:"",c:"",a:"fig",per:{}}); fillRegion("stBody",true); },
+  opDel: el => { S.opEdit.splice(+el.dataset.i,1); fillRegion("stBody",true); },
+  opSave: async () => { const L=S.opEdit.map(p=>({n:String(p.n||"").trim(),c:loginOf(p.c||p.n||""),a:p.a||"fig",per:Object.fromEntries(Object.entries(p.per||{}).filter(([,v])=>v>0))})).filter(p=>p.n);
+    const dup=L.map(p=>p.c).find((c,i,a)=>a.indexOf(c)!==i); if(dup) return toast(`Two posts use the login word “${dup}” — make them different.`,true);
+    await saveSettings({otherPosts:L},"Other posts saved."); S.opEdit=null; fillRegion("stBody",true); }
+});
+/* bulk making: the post's access goes with the account */
+{ const o=DB.createUser.bind(DB); DB.createUser=async function(u){ if(u.role==="staff"&&!u.extra?.acc){ const p=bulkPlan().find(x=>x.login===u.email); if(p) u={...u,extra:{...(u.extra||{}),acc:p.acc}}; } return o(u); }; }
+if(DEMO){ const o=Local.start; Local.start=async function(...a){ const r=await o.apply(this,a); if(role()==="staff"){ this.pull(); boot(); } return r; };
+  const od=Local.demoLogin.bind(Local); Local.demoLogin=function(uid){ od(uid); if(role()==="staff"){ this.pull(); S.view=homeView(); location.hash=S.view; boot(); } }; }
+
+/* =====================================================================
    13) STUDENT DATA BANK — one record per student, filled gradually.
    Strength figures keep coming from the counters, so a half-filled register never breaks them.
    ===================================================================== */
-const canSeeStudents = () => ["superadmin","hq","principal","clerk"].includes(role()) || (role()==="viewer" && me().stuView===true);   // APEI Sectt staff: viewer + student records of all schools
+const canSeeStudents = () => ["superadmin","hq","principal","clerk"].includes(role()) || (role()==="viewer" && me().stuView===true) || (role()==="staff" && me().acc==="stu");   // APEI Sectt staff: viewer + student records of all schools
 const activeFields = () => stuFields().filter(f=>f.on!==false);
 const stuLabel = k => (stuFields().find(f=>f.key===k)||{label:k}).label;
 const stuSchool = () => mySchool() || (S.stuSchool==="ALL" ? "ALL" : S.stuSchool && S.schools[S.stuSchool] ? S.stuSchool : schoolList()[0]?.code);
@@ -6341,6 +6663,100 @@ function catScreen(t){ const live=!catAsOf() && canSeeStudents();
   return `<table class="catgrid">${t.title?`<caption class="scap">${h(t.title)}</caption>`:""}<tr>${t.head.map((x,i)=>`<th class="${i?"n":""}">${h(x)}</th>`).join("")}</tr>${t.rows.map(r=>`<tr class="${r.cls||""}">${r.c.map((c,i)=>{ if(!(typeof c==="object"&&c)) return `<td>${h(c)}</td>`;
     const cat=t.head[i]&&cats().includes(t.head[i].replace(/^\d+\.\s*/,""))?t.head[i].replace(/^\d+\.\s*/,""):null; const k=r.k||{};
     return live&&cat&&c.x?`<td class="n dn ${c.cls||""}" data-act="go" data-id="find" data-p="${h(qs({...k,cat,st:"On roll"}))}">${h(c.v)}</td>`:`<td class="n ${c.cls||""}">${h(c.v)}</td>`; }).join("")}</tr>`).join("")}</table>`; }
+
+/* =====================================================================
+   v4.52 — exports on every Students sub-tab · student approvals inside Students · day care girls/boys
+           from the register · fixing "not categorised" in one go · charts for one school
+   ===================================================================== */
+
+/* ---------- charts: all schools or one school ---------- */
+Object.assign(EXTRA_CHG,{ chSchSel: el => { try{ localStorage.setItem("apeis_ch_sch",el.value); }catch(e){} fillRegion("dKpi",true); } });
+
+/* ---------- 📤 export what a tab shows (Excel · Word · Print/PDF), to send to the people who must act ---------- */
+/* any table on screen → an export model: header from the first row; tick-box and button columns left out */
+function domModel(sel, title){ const t=document.querySelector(sel); if(!t) return null; const rows=[...t.querySelectorAll("tr")]; if(!rows.length) return null;
+  const head=[...rows[0].children].map(c=>c.textContent.trim()), keep=head.map((x,i)=>x&&!rows[0].children[i].querySelector("input")&&!/^(open|action)s?$/i.test(x));
+  const txt=c=>c.innerText.replace(/\s*\n\s*/g," · ").replace(/\b(Not a duplicate|Keep one, trash rest|Edit|Open)\b/g,"").trim();
+  return tbl(title, head.filter((_,i)=>keep[i]), rows.slice(1).map(r=>({c:[...r.children].filter((_,i)=>keep[i]).map(txt)}))); }
+const schLabel = code => code ? `${code} — ${S.schools[code]?.name||""}` : "All schools";
+Object.assign(EXPORTS,{
+  dup: () => { const sc=S.params.dupSch||mySchool()||"", G=dupGroups().filter(g=>!sc||g.kids.some(k=>k.school===sc)); let n=0;
+    return {name:"Duplicates"+(sc?"_"+sc:""), title:"DUPLICATE RECORDS — NOT YET CLEARED", sub:`${schLabel(sc)} — ${G.length} group${G.length===1?"":"s"}. Keep one record in each group and move the others to Trash, or mark “Not a duplicate”.`, orientation:"landscape",
+      models:[tbl("DUPLICATES",["Group","How sure","Name","Father / Guardian","School","Class – Sec","Adm No","Father CNIC","Contact","Entered by"],G.flatMap(g=>{ n++; return g.kids.map((k,i)=>({c:[i?"":String(n),i?"":(g.flagged?"Flagged by clerk":g.sure?"Sure":"Probable"),k.name||"",parentOf(k)||"",k.school,`${k.cl}-${k.sec}`,k.admNo||"",k.fatherCnic?fmtCnic(k.fatherCnic):"",fmtPhones(k.contact||""),k.byName||""]})); }))]}; },
+  unv: () => verModel("unv"), verd: () => verModel("verd"),
+  health: () => { const m=domModel("#hlBody table","HEALTH"); const t=(document.querySelector("#hlBody h3")?.textContent||"Health").trim(); return {name:"Health", title:"STUDENT HEALTH — "+t.toUpperCase(), sub:schLabel(S.params.hSch||""), orientation:"landscape", models:m?[m]:[]}; },
+  nocat: () => { const R=nocatRows(), sc=S.params.ncSch||""; const L2=R.filter(r=>!sc||r.school===sc);
+    return {name:"Not_categorised"+(sc?"_"+sc:""), title:"STUDENTS WITHOUT A VALID CATEGORY", sub:`${schLabel(sc)} — ${L2.length} students. Choose the category from the list for each.`, orientation:"landscape",
+      models:[tbl("NOT CATEGORISED",["#","School","Class – Sec","Adm No","Name","Father","Category as written","Suggested category"],sortStu(L2).map((r,i)=>({c:[String(i+1),r.school,`${r.cl}-${r.sec}`,r.admNo||"",r.name||"",r.father||"",r.cat||"(blank)",catSuggest(r.cat)||""]})))]}; },
+  stuAppr: () => { const m=domModel("#apBody table","APPROVALS"); return {name:"Approvals", title:"STUDENT RECORDS — WAITING FOR APPROVAL", sub:schLabel(S.params.apSch||""), orientation:"landscape", models:m?[m]:[]}; },
+  trash: () => { const m=domModel("#trBody table","TRASH"); return {name:"Trash", title:"STUDENT RECORDS IN TRASH", sub:"", orientation:"landscape", models:m?[m]:[]}; }
+});
+["dup","unv","verd","health","nocat","stuAppr","trash"].forEach(k=>PERSONAL.add(k));
+function verModel(t){ const p=S.params, sch=mySchool()||p.vlSch||"", R=sortStu(idxAll().filter(r=>r.status==="On roll"&&(!sch||r.school===sch)&&(t==="verd"?!!r.ver:!r.ver)&&(!p.vlW||(p.vlW==="w"?r.vreq:!r.vreq))));
+  return {name:(t==="verd"?"Verified":"Unverified")+(sch?"_"+sch:""), title:t==="verd"?"VERIFIED STUDENT RECORDS":"STUDENT RECORDS NOT YET VERIFIED", sub:`${schLabel(sch)} — ${R.length} records${t==="unv"?". Check each against the admission register and send it for verification.":""}`, orientation:"landscape",
+    models:[tbl(t==="verd"?"VERIFIED":"UNVERIFIED",["#","School","Class – Sec","Adm No","Name","Father / Guardian","G/B","Category",t==="verd"?"Verified by":"Status"],R.map((r,i)=>({c:[String(i+1),r.school,`${r.cl}-${r.sec}`,r.admNo||"",r.name||"",parentOf(r)||"",gTxt(r.gender),catLabel(r.cat),t==="verd"?(r.verByName||r.verBy||""):(r.vreq?"Waiting for the DQ Office":"Not yet sent")]})))]}; }
+/* the export buttons sit beside each tab's heading */
+const withBar = (html, key) => html.replace(/<\/h2>/, `</h2><div class="pills" style="gap:4px">${expBar(key,"Export:")}</div>`);
+{ const og=dupGroups; dupGroups=function(){ const g=og(), sc=S._dupSch; return sc?g.filter(x=>x.kids.some(k=>k.school===sc)):g; };
+  const o=dupHtml; dupHtml=function(){ const sc=S.params.dupSch||""; S._dupSch=sc; let x; try{ x=o(); }finally{ S._dupSch=""; }
+    const pick=mySchool()?"":`<select class="in" style="width:auto" data-chg="setPsel" data-k="dupSch" title="Show and export one school's duplicates"><option value="">All schools</option>${schoolList().map(s=>`<option ${sc===s.code?"selected":""}>${h(s.code)}</option>`).join("")}</select>`;
+    return x.replace(/<\/h2>/, `${sc?" — "+h(sc):""}</h2><div class="pills" style="gap:4px">${pick}${expBar("dup","Export:")}</div>`); }; }
+{ const o=verListHtml; verListHtml=function(t){ return withBar(o(t), t==="verd"?"verd":"unv"); }; }
+{ const o=healthHtml; healthHtml=function(){ return withBar(o(),"health"); }; }
+{ const o=trashHtml; trashHtml=function(){ const x=o(); return x.includes("<table")?`<div class="pills" style="gap:4px;justify-content:flex-end;margin-bottom:6px">${expBar("trash","Export:")}</div>`+x:x; }; }
+
+/* ---------- 🏷 "not categorised": the category as written is matched to the list; fix all in one go ---------- */
+const nocatRows = () => canSeeStudents() ? idxAll().filter(r=>r.status==="On roll"&&badCat(r)&&(!mySchool()||r.school===mySchool())) : [];
+const ntoks = s => String(s||"").toLowerCase().replace(/^#?\s*\d+\s*[.)\-:]\s*/,"").split(/[^a-z0-9]+/).filter(w=>w&&!["the","of","and","s"].includes(w)).map(w=>w.replace(/s$/,""));
+function catSuggest(v){ const s=String(v??"").trim(); if(!s) return ""; const m=matchCat(s); if(m.cat&&!m.bad&&!m.warn&&cats().includes(m.cat)) return m.cat;
+  const a=new Set(ntoks(s)); if(!a.size) return ""; let best="", bs=0, tie=false;
+  for(const c of cats()){ const b=new Set(ntoks(c)); if(!b.size) continue; const both=[...a].filter(w=>b.has(w)).length, sc=both/Math.max(a.size,b.size); if(sc>bs){ bs=sc; best=c; tie=false; } else if(sc===bs) tie=true; }
+  return bs>=0.5&&!tie?best:""; }
+{ const o=nocatHtml; nocatHtml=function(codes){ let x=o(codes); const R=nocatRows().filter(r=>codes.includes(r.school)); if(!R.length||!canDecide()) return x;
+  const W=new Map(); for(const r of R){ const k=String(r.cat||"").trim(); if(!W.has(k)) W.set(k,[]); W.get(k).push(r); }
+  const opts=sel=>`<option value="">— choose —</option>${cats().map((c,i)=>`<option value="${h(c)}" ${c===sel?"selected":""}>${i+1}. ${h(c)}</option>`).join("")}`;
+  const nSug=[...W.entries()].filter(([k])=>catSuggest(k)).reduce((s,[,v])=>s+v.length,0);
+  const fix=`<div class="note" style="margin-top:10px"><b>Fix the categories in one go.</b> Each word below is how the category was written in the upload. Choose the right category from the list (a suggestion is filled in where the words match), then press <b>Apply</b>. Every student with that word is corrected, and the word is remembered for future uploads.
+    <div class="scroll" style="margin-top:6px"><table><tr><th>Category as written</th><th class="n">Students</th><th>Set to</th><th></th></tr>${[...W.entries()].sort((a,b)=>b[1].length-a[1].length).map(([k,v],i)=>`<tr><td class="neg"><b>${h(k||"(blank)")}</b></td><td class="n">${v.length}</td><td><select class="in" id="ncw${i}" data-w="${h(k)}" style="min-width:260px">${opts(catSuggest(k))}</select></td><td><button class="btn s p" data-act="ncApply" data-i="${i}">Apply</button></td></tr>`).join("")}</table></div>
+    <div class="pills" style="margin-top:6px;gap:6px">${nSug?`<button class="btn s g" data-act="ncApplyAll">✓ Apply all the chosen categories</button>`:""}${expBar("nocat","Export the list:")}</div></div>`;
+  return /<b>\d+ students? on roll in the data bank have no category/.test(x) ? x.replace(/(<b>\d+ students? on roll in the data bank have no category)/, fix+"$1") : x+`<div class="panel"><h2>🏷 ${nf(R.length)} student${R.length>1?"s":""} in the data bank without a valid category</h2>${fix}</div>`; }; }
+async function ncApply(idx){ const sel=idx.map(i=>$("#ncw"+i)).filter(s=>s&&s.value); if(!sel.length) return toast("Choose a category first.",true);
+  const R=nocatRows(), ops=opsNew(), map={}; let n=0;
+  for(const s of sel){ const w=s.dataset.w, to=s.value; for(const r of R.filter(r=>String(r.cat||"").trim()===w)){ ops.upd.push({col:"students",id:r.id,data:{cat:to}}); n++; } if(w) map[norm(w)]=to; }
+  if(!n) return; ask(`Set the category of ${n} student${n>1?"s":""}?`, sel.map(s=>`“${h(s.dataset.w||"(blank)")}” → <b>${h(s.value)}</b>`).join("<br>"), "Apply", async()=>{
+    await DB.apply(ops); if(isSA()&&Object.keys(map).length) await saveSettings({catAlias:{...(ST().catAlias||{}),...map}},"");
+    toast(`${n} student${n>1?"s":""} corrected.`); refresh(); }); }
+Object.assign(EXTRA_ACT,{ ncApply: el => ncApply([+el.dataset.i]), ncApplyAll: () => ncApply([...document.querySelectorAll("[id^=ncw]")].map(s=>+s.id.slice(3))) });
+
+/* ---------- 🕐 student approvals live in Students; Approvals keeps the rest (day care…) ---------- */
+const apprShell0 = VIEWS.approvals.shell;
+const stuApprOk = () => role()!=="viewer" && role()!=="principal" && canSeeStudents();
+const stuApprN = () => canDecide() ? apprPending().length : (S.apprs||[]).filter(a=>a.status==="returned"&&a.school===mySchool()).length;
+{ const o=VIEWS.students.shell; VIEWS.students.shell=function(...a){ if(!stuApprOk()) return o.apply(this,a); const t=S.params.tab, on=t==="appr";
+    if(on) S.params.tab="reg"; let x; try{ x=o.apply(this,a); }finally{ if(on) S.params.tab="appr"; }
+    const n=stuApprN(), btn=`<button class="pill ${on?"on":""}" data-act="setP" data-p="tab=appr">🕐 Approvals${n?` <span class="badge" style="background:#b91c1c">${nf(n)}</span>`:""}</button>`;
+    x=x.replace(/(<div class="subtabs">[\s\S]*?data-p="tab=verd">[\s\S]*?<\/button>)/, "$1"+btn);
+    if(!x.includes('data-p="tab=appr"')) x=x.replace('<div class="subtabs">','<div class="subtabs">'+btn);
+    if(!on) return x;
+    const i=x.indexOf("</div>", x.indexOf('<div class="subtabs">')); x=x.slice(0,i+6).replace(/class="pill on" data-act="setP" data-p="tab=reg"/,'class="pill" data-act="setP" data-p="tab=reg"');
+    const ap=apprShell0().replace(/<div id="apDc"><\/div>$/,"").replace(/<\/h2>/, `</h2><div class="pills" style="gap:4px">${expBar("stuAppr","Export:")}</div>`);
+    return x+ap; };
+  VIEWS.students.regions.apBody = (...a) => VIEWS.approvals.regions.apBody(...a);
+  const oa=VIEWS.students.after; VIEWS.students.after=function(...a){ const r=oa?.apply(this,a); if(S.params.tab==="appr"&&stuApprOk()) apprLoad(); return r; }; }
+/* the Approvals tab: day care and other requests; student records point to Students › Approvals */
+{ const o=VIEWS.approvals.shell; VIEWS.approvals.shell=function(...a){ if(!canSeeStudents()) return o.apply(this,a); const n=apprPending().length;
+    return `<div class="panel"><div class="ph"><h2>Approvals</h2></div><div class="note" style="font-size:15px">Requests about <b>student records</b> (verification, change of main details, change of class, transfers in) are now under <b>Students › 🕐 Approvals</b>. ${n?`<b>${nf(n)}</b> waiting there.`:"Nothing waiting there."} <button class="btn s p" data-act="go" data-id="students" data-p="tab=appr">Open Students › Approvals</button></div></div><div id="apDc"></div>`; };
+  const oa=VIEWS.approvals.after; VIEWS.approvals.after=function(...a){ if(canSeeStudents()) return; return oa?.apply(this,a); }; }
+{ const o=navHtml; navHtml=function(){ let x=o(); if(!stuApprOk()) return x; const n=stuApprN(), dc=canDecide()?dcPending().length:0;
+    x=x.replace(/(<a href="#approvals"[^>]*>Approvals)<span class="badge">[^<]*<\/span>/,"$1");
+    if(dc) x=x.replace(/(<a href="#approvals"[^>]*>Approvals)/,`$1<span class="badge" title="Day care requests waiting">${dc}</span>`);
+    if(n) x=x.replace(/(<a href="#students"[^>]*>Students)/,`$1<span class="badge" title="${canDecide()?"Student records waiting for approval":"Requests returned to you for correction"}">${nf(n)}</span>`);
+    return x; }; }
+
+/* ---------- 🧒 day care: girls / boys come from the register when they were not typed ---------- */
+{ const o=dcGB; dcGB=function(code){ const d=dcOf(code); if(!d.useReg){ const typed=[d.g,d.b].some(v=>v!==undefined&&v!==null&&v!==""); const K=dcKids(code).filter(dcLive);
+      if(!typed&&K.length){ const g=K.filter(k=>String(k.gender).toLowerCase()==="g").length; return {g,b:K.length-g,known:true}; } } return o(code); }; }
+{ const o=apprLoad; apprLoad=async function(...a){ const r=await o.apply(this,a); if(S.view==="students"&&S.params.tab==="appr") fillRegion("apBody",true); return r; }; }
 
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
