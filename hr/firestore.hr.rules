@@ -40,6 +40,27 @@ service cloud.firestore {
       allow read, create, update, delete: if hq();
     }
 
+    // Multi-level staffing requests: Principal submits for own campus,
+    // HQ reviews and forwards/returns, Super Admin records the final decision.
+    match /hr_requests/{id} {
+      allow read: if hq() || sameCampus(resource.data);
+      allow create: if activeUser()
+        && ((role() in ['superadmin', 'hq'])
+          || (principal() && request.resource.data.campus == campus()));
+      allow update: if
+        ((role() == 'hq' || role() == 'superadmin')
+          && resource.data.status == 'Pending HQ review'
+          && request.resource.data.status in ['Pending Super Admin approval', 'Returned to Principal'])
+        || (role() == 'superadmin'
+          && resource.data.status == 'Pending Super Admin approval'
+          && request.resource.data.status in ['Approved', 'Rejected'])
+        || (sameCampus(resource.data)
+          && resource.data.status == 'Returned to Principal'
+          && request.resource.data.status == 'Pending HQ review'
+          && request.resource.data.campus == resource.data.campus);
+      allow delete: if false;
+    }
+
     // Append-only activity trail. Regular active HR users may create their
     // own event; only HQ can inspect it; no client may edit or delete events.
     match /hr_audit/{id} {
