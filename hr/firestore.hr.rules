@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function profile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function activeUser() { return signedIn() && profile().active == true; }
+    function role() { return activeUser() ? profile().role : ''; }
+    function hq() { return role() in ['superadmin', 'hq']; }
+    function principal() { return role() == 'principal'; }
+    function campus() { return profile().school; }
+    function sameCampus(data) { return principal() && data.campus == campus(); }
+
+    match /hr_teachers/{id} {
+      allow read: if hq() || (sameCampus(resource.data));
+      allow create: if hq() || (principal() && request.resource.data.campus == campus());
+      allow update: if hq() || (sameCampus(resource.data) && request.resource.data.campus == resource.data.campus);
+      allow delete: if hq();
+    }
+
+    match /hr_applicants/{id} {
+      allow read, create, update, delete: if hq();
+    }
+
+    match /hr_vacancies/{id} {
+      allow read, create, update, delete: if hq();
+    }
+
+    match /hr_assessments/{id} {
+      allow read: if hq() || sameCampus(resource.data);
+      allow create: if hq() || (principal() && request.resource.data.campus == campus());
+      allow update: if hq();
+      allow delete: if hq();
+    }
+
+    // Confidential HR notes and management-only remarks are deliberately
+    // separated from ordinary teacher records and are HQ/Super Admin only.
+    match /hr_confidential/{id} {
+      allow read, create, update, delete: if hq();
+    }
+  }
+}
