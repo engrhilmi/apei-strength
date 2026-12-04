@@ -3380,13 +3380,15 @@ async function apprDecide(list, how, note){ if(!list.length) return; if(role()==
     ops.upd.push({col:"approvals",id:a.id,data:dec}); done.push(a); }
   if(ops.set.length||ops.upd.length) await DB.apply(ops);
   audit(`Approvals ${how}`,`${done.length}: ${done.slice(0,15).map(a=>`${APPR_T[a.type]?.[0]||a.type} ${a.stuName}`).join("; ")}${note?" — "+note:""}`);
-  toast(`${done.length} ${how==="approved"?"approved":how==="returned"?"returned for correction":"rejected"}.`+(skip.length?` Not done: ${skip.join("; ")}`:""),!!skip.length); apprLoad(); }
+  toast(`${done.length} ${how==="approved"?"approved":how==="returned"?"returned for correction":"rejected"}.`+(skip.length?` Not done (${skip.length}): `+Object.entries(skip.reduce((m,x)=>{ const i=x.indexOf(": "), w=i<0?x:x.slice(i+2), n=i<0?"":x.slice(0,i); (m[w] ||= []).push(n); return m; },{})).map(([w,N])=>`${N.length} — ${w}${N.filter(Boolean).length?` (${N.filter(Boolean).slice(0,5).join(", ")}${N.length>5?` and ${N.length-5} more`:""})`:""}`).join("; "):""),!!skip.length); apprLoad(); }
 async function apprApply(ops, a){ const day=isoDay(Date.now()), by=me().name||"";
-  const rec = a.stuId ? ((await ensureStu(a.school)).find(r=>r.id===a.stuId)) : null;
-  if(a.type==="verify"){ if(!rec) throw new Error("record not found"); ops.upd.push({col:"students",id:a.stuId,data:{ver:`${by}|${day}`,vreq:DEL}}); return; }
-  if(a.type==="field"){ if(!rec) throw new Error("record not found"); const d={}; for(const c of a.changes||[]) d[c.k]=c.v; ops.upd.push({col:"students",id:a.stuId,data:{...d,updatedAt:TS,updatedBy:by}});
+  let rec = a.stuId ? ((await ensureStu(a.school)).find(r=>r.id===a.stuId)) : null;
+  // the school's list kept in this browser may be older than records a clerk added since: load it afresh once, then look again
+  if(a.stuId && !rec && (S.stu[a.school]?.at||0) < Date.now()-60e3) rec=(await ensureStu(a.school,true)).find(r=>r.id===a.stuId);
+  if(a.type==="verify"){ if(!rec) throw new Error("the record no longer exists (deleted or in Trash) — reject this request"); ops.upd.push({col:"students",id:a.stuId,data:{ver:`${by}|${day}`,vreq:DEL}}); return; }
+  if(a.type==="field"){ if(!rec) throw new Error("the record no longer exists (deleted or in Trash) — reject this request"); const d={}; for(const c of a.changes||[]) d[c.k]=c.v; ops.upd.push({col:"students",id:a.stuId,data:{...d,updatedAt:TS,updatedBy:by}});
     ops.set.push({col:"edits",id:newId(),data:{stuId:a.stuId,school:a.school,stuName:rec.name,admNo:rec.admNo||"",changes:(a.changes||[]).map(c=>({k:c.k,l:c.l,from:c.from,to:c.to})),at:TS,day,by:me().uid,byName:by,role:role(),note:`approved request of ${a.byName}${a.reason?": "+a.reason:""}`}}); return; }
-  if(a.type==="class"){ if(!rec) throw new Error("record not found"); if(rec.cl!==a.cl||rec.sec!==a.sec) throw new Error("the student is no longer in "+a.cl+"-"+a.sec);
+  if(a.type==="class"){ if(!rec) throw new Error("the record no longer exists (deleted or in Trash) — reject this request"); if(rec.cl!==a.cl||rec.sec!==a.sec) throw new Error("the student is no longer in "+a.cl+"-"+a.sec);
     const tx={school:a.school,action:"SEC",cl:a.cl,sec:a.sec,toCl:a.toCl,toSec:a.toSec,gender:rec.gender,cat:rec.cat||"",name:rec.name,father:rec.father||"",admNo:rec.admNo||"",studentId:rec.id,remarks:`Class change${a.reason?": "+a.reason:""} (requested by ${a.byName})`,eff:a.date||""}; const e=effFromDate(tx.eff); if(e) tx.effMs=e; buildTxOps(ops,tx); return; }
   if(a.type==="tfr"){ const t=S.transfers.find(x=>x.id===a.tfrId); if(!t) throw new Error("transfer not found"); tfrAcceptOps(ops,t,a.toCl,a.toSec,a.newAdm||"",a.date||""); return; } }
 function tfrAcceptOps(ops,t,cl,sec,adm,date){ const sid=newId();
