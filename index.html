@@ -6758,6 +6758,27 @@ const stuApprN = () => canDecide() ? apprPending().length : (S.apprs||[]).filter
       if(!typed&&K.length){ const g=K.filter(k=>String(k.gender).toLowerCase()==="g").length; return {g,b:K.length-g,known:true}; } } return o(code); }; }
 { const o=apprLoad; apprLoad=async function(...a){ const r=await o.apply(this,a); if(S.view==="students"&&S.params.tab==="appr") fillRegion("apBody",true); return r; }; }
 
+/* ---------- 🧸 day care approvals: tick several, approve or reject them together ---------- */
+function dcOps(ops, id, ok, why){ const by={updatedAt:TS,byName:me().name||""};
+  if(id.startsWith("req|")){ const r=(S.dcReq||[]).find(x=>x.id===id.slice(4)); if(!r) return 0;
+    if(ok){ if(r.kind==="fig") ops.set.push({col:"dcare",id:r.school,data:{...r.fig,...by},merge:"deep"});
+      else if(r.kind==="del") ops.set.push({col:"dcare",id:r.school,data:{kids:{[r.kidId]:DEL},...by},merge:"deep"});
+      else ops.set.push({col:"dcare",id:r.school,data:{kids:{[r.kidId]:{...r.kid,apprBy:me().name||""}},...by},merge:"deep"}); }
+    ops.upd.push({col:"dcReq",id:r.id,data:{status:ok?"approved":"rejected",decNote:why||"",decBy:me().name||"",decMs:Date.now()}}); return 1; }
+  const [code,,kid]=id.split("|"); ops.set.push({col:"dcare",id:code,data:{kids:{[kid]:ok?{appr:DEL,apprBy:me().name||""}:{appr:"rejected",apprNote:why||"",apprBy:me().name||""}},updatedAt:TS},merge:"deep"}); return 1; }
+{ const o=dcApprHtml; dcApprHtml=function(){ let x=o(); if(!canDecide()||!x.includes('data-act="dcAp"')) return x;
+    x=x.replace("<table><tr><th>#</th>",`<div class="pills" style="gap:6px;margin:4px 0 8px"><button class="btn s" data-act="dcTick" data-m="all">☑ Tick all</button><button class="btn s" data-act="dcTick" data-m="none">☐ Untick all</button><button class="btn s g" data-act="dcBulk" data-m="ok">✓ Approve ticked</button><button class="btn s r" data-act="dcBulk" data-m="no">✕ Reject ticked</button><span class="mini mute" id="dcTickN"></span></div><table><tr><th><input type="checkbox" id="dcTickHd" title="Tick all" onchange="document.querySelectorAll('.dcTick').forEach(c=>c.checked=this.checked);document.getElementById('dcTickN').textContent=this.checked?document.querySelectorAll('.dcTick').length+' ticked':''"></th><th>#</th>`);
+    x=x.replace(/<tr><td class="mute">(\d+)<\/td>([\s\S]*?data-act="dcAp" data-id="([^"]*)"[\s\S]*?)<\/tr>/g,(m,n,rest,id)=>`<tr><td><input type="checkbox" class="dcTick" value="${id}" onchange="document.getElementById('dcTickN').textContent=document.querySelectorAll('.dcTick:checked').length+' ticked'"></td><td class="mute">${n}</td>${rest}</tr>`);
+    return x; }; }
+Object.assign(EXTRA_ACT,{
+  dcTick: el => { const on=el.dataset.m==="all"; document.querySelectorAll(".dcTick").forEach(c=>c.checked=on); const hd=$("#dcTickHd"); if(hd) hd.checked=on; const n=$("#dcTickN"); if(n) n.textContent=on?document.querySelectorAll(".dcTick").length+" ticked":""; },
+  dcBulk: el => { if(!canDecide()) return; const ok=el.dataset.m==="ok", ids=[...document.querySelectorAll(".dcTick:checked")].map(c=>c.value.replace(/&amp;/g,"&"));
+    if(!ids.length) return toast("Tick the requests first.",true);
+    const go=async why=>{ if(!ok&&role()==="hq"&&!why){ toast("Write the reason.",true); return; } const ops=opsNew(); ops.noIdx=true; let n=0; for(const id of ids) n+=dcOps(ops,id,ok,why);
+      if(!n) return; try{ await DB.apply(ops); toast(`${n} request${n>1?"s":""} ${ok?"approved":"not approved — the clerk sees the reason"}.`); }catch(e){ toast(e.message,true); } renderView(); };
+    ok ? ask(`Approve ${ids.length} day care request${ids.length>1?"s":""}?`,"The figures and children ticked go into the day care register.","Approve",()=>go("")) : ask(`Reject ${ids.length} day care request${ids.length>1?"s":""}?`,"Write the reason the clerk will see (the same reason for all of them).","Reject",go,true); }
+});
+
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
    ===================================================================== */
