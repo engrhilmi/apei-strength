@@ -6820,6 +6820,67 @@ EXTRA_ACT.trashReq = () => { const r=S.sp?.rec; if(r) trashReqDlg([r]); };
     const w=(S.apprs||[]).some(a=>a.status==="pending"&&a.type==="trash"&&a.stuId===r.id);
     return x.replace(/(<button class="btn" data-act="classReq"[^>]*>[^<]*<\/button>)/, `$1${w?`<span class="tag t-mid">🗑 Trash asked — waiting</span>`:`<button class="btn r" data-act="trashReq" title="Ask the DQ Office to remove this record">🗑 Ask to move to Trash</button>`}`); }; }
 
+/* ---------- v4.59: Log shows how many entries wait for review (and print requests), like Students and Approvals ---------- */
+const logNeedN = () => canDecide() ? reviewCount() + (isSA()?(S.prAll||[]).filter(r=>r.status==="pending").length:0) : 0;
+{ const o=navHtml; navHtml=function(){ let x=o(); const n=logNeedN(); if(!n) return x; const pr=n-reviewCount();
+    return x.replace(/(<a href="#log"[^>]*>Log)/,`$1<span class="badge" title="${reviewCount()} entr${reviewCount()===1?"y":"ies"} to review${pr?` · ${pr} print / download request${pr>1?"s":""}`:""}">${nf(n)}</span>`); }; }
+{ const o=VIEWS.log.shell; VIEWS.log.shell=function(...a){ return o.apply(this,a)
+    .replace(/Review entries \((\d+)\)/,(m,n)=>`Review entries <span class="badge" style="background:#b91c1c">${n}</span>`)
+    .replace(/Prints &amp; downloads \((\d+) waiting\)/,(m,n)=>`Prints &amp; downloads <span class="badge" style="background:#b91c1c">${n}</span>`); }; }
+
+/* ---------- v4.60: Review entries — tick in bulk (all, by kind, by school, by account), with a running count ---------- */
+const revTx = id => (S.logRows||[]).find(t=>t.id===id) || (S.recentTx||[]).find(t=>t.id===id);
+function revTick(test, add){ let n=0; for(const c of $$("#logBody [data-sel], #main [data-sel]")){ const t=revTx(c.dataset.sel); if(!t) continue; if(test(t)){ c.checked=true; n++; } else if(!add) c.checked=false; } revCount(); return n; }
+function revCount(){ const n=$$("[data-sel]").filter(c=>c.checked).length, el=$("#revN"); if(el) el.textContent=n?`${n} ticked`:""; }
+document.addEventListener("change",e=>{ if(e.target.matches?.("[data-sel]")||e.target.closest?.("th")) setTimeout(revCount,0); });
+{ const o=_revBody; _revBody=function(rows,pend,unrev){ const x=o(rows,pend,unrev); if(!canDecide()||!rows.length) return x;
+    const cnt=f=>rows.filter(f).length, inn=t=>AD(t.action)>0, out=t=>AD(t.action)<0, sch=[...new Set(rows.map(t=>t.school))].sort(), by=[...new Set(rows.map(t=>t.byName||""))].filter(Boolean).sort();
+    const bar=`<div class="pills" style="gap:6px;margin:0 0 8px;align-items:center;flex-wrap:wrap">
+      <button class="btn s" data-act="revTick" data-m="all">☑ Tick all ${rows.length}</button><button class="btn s" data-act="revTick" data-m="none">☐ Untick all</button>
+      ${cnt(inn)?`<button class="btn s" data-act="revTick" data-m="in">Tick admissions &amp; transfers in (${cnt(inn)})</button>`:""}${cnt(out)?`<button class="btn s" data-act="revTick" data-m="out">Tick withdrawals &amp; transfers out (${cnt(out)})</button>`:""}
+      ${sch.length>1?`<select class="in" style="width:auto" data-chg="revTickSch"><option value="">Tick one school…</option>${sch.map(s=>`<option value="${h(s)}">${h(s)} (${cnt(t=>t.school===s)})</option>`).join("")}</select>`:""}
+      ${by.length>1?`<select class="in" style="width:auto" data-chg="revTickBy"><option value="">Tick one account…</option>${by.map(b=>`<option value="${h(b)}">${h(b)} (${cnt(t=>t.byName===b)})</option>`).join("")}</select>`:""}
+      <b class="mini" id="revN" style="color:#b91c1c"></b></div>`;
+    const k=x.indexOf("</div></div>"); return k<0 ? bar+x : x.slice(0,k+12)+bar+x.slice(k+12); }; }
+Object.assign(EXTRA_ACT,{ revTick: el => { const m=el.dataset.m; revTick(m==="all"?()=>true:m==="none"?()=>false:m==="in"?t=>AD(t.action)>0:t=>AD(t.action)<0); } });
+Object.assign(EXTRA_CHG,{ revTickSch: el => { if(el.value) revTick(t=>t.school===el.value,true); el.value=""; }, revTickBy: el => { if(el.value) revTick(t=>t.byName===el.value,true); el.value=""; } });
+
+/* =====================================================================
+   v4.61 — ONE Approvals inbox (user's decision 4 Dec 2026): everything waiting for a decision, with a count per sub-tab
+     📝 Entries (admissions, withdrawals, transfers) · 🎓 Student records (verify, details, class, transfer in, move to Trash)
+     🧸 Day care · 🖨 Prints & downloads.  Log is history; Students › Approvals stays as a shortcut to the same student list.
+   ===================================================================== */
+const inboxOn = () => canDecide();
+const prN = () => prCanDecide() ? (S.prAll||[]).filter(r=>r.status==="pending").length : 0;
+const INBOX = () => [["ent","📝 Entries",reviewCount()],["stu","🎓 Student records",apprPending().length],["dc","🧸 Day care",dcPending().length],...(prCanDecide()?[["pr","🖨 Prints & downloads",prN()]]:[])];
+const inboxTotal = () => INBOX().reduce((a,x)=>a+x[2],0);
+const inboxTab = () => { const T=INBOX(), p=S.params.at; return T.some(x=>x[0]===p) ? p : (T.find(x=>x[2])||T[0])[0]; };
+const inboxTabsHtml = at => `<div class="subtabs" id="inboxTabs">${INBOX().map(([k,l,n])=>`<button class="pill ${at===k?"on":""}" data-act="setP" data-p="at=${k}">${l}${n?` <span class="badge" style="background:#b91c1c">${nf(n)}</span>`:""}</button>`).join("")}<span class="mini mute" style="margin-left:auto">Everything waiting for your decision, in one place. Decided items stay in the Log.</span></div>`;
+function inboxPaint(){ if(S.view!=="approvals"||!inboxOn()) return; const el=$("#inboxTabs"); if(el) el.outerHTML=inboxTabsHtml(inboxTab()); renderNavOnly(); }
+{ const oShell=VIEWS.approvals.shell, oAfter=VIEWS.approvals.after;
+  VIEWS.approvals.shell=function(...a){ if(!inboxOn()) return oShell.apply(this,a); const at=inboxTab();
+    const tabs=inboxTabsHtml(at);
+    const body = at==="ent" ? `<div class="panel"><div class="ph"><h2>📝 Entries waiting for review</h2><div class="pills" style="gap:4px"><button class="btn s" data-act="go" data-id="log" data-p="tab=rev&amp;rv=dec">Decided entries (Log)</button></div></div><div id="apIn"></div></div>`
+      : at==="stu" ? apprShell0().replace(/<div id="apDc"><\/div>$/,"").replace(/<\/h2>/, `</h2><div class="pills" style="gap:4px">${expBar("stuAppr","Export:")}</div>`)
+      : at==="dc" ? `<div id="apDc"></div>${dcPending().length?"":`<div class="panel"><p class="mute">No day care requests waiting.</p></div>`}`
+      : `<div class="panel"><h2>🖨 Print &amp; download requests</h2><div id="lgRows"></div></div>`;
+    return tabs+body; };
+  VIEWS.approvals.regions.apIn = () => { const rows=reviewRows().slice().sort((x,y)=>y.atMs-x.atMs); if(!rows.length) return `<p class="mute" style="padding:10px 0">No entries waiting — the clerks' admissions and withdrawals are all decided.</p>`;
+    return _revBody(rows, rows.filter(t=>t.status==="pending").length, rows.filter(t=>t.status==="ok"&&t.rev===false).length); };
+  VIEWS.approvals.regions.lgRows = () => S.prAll ? prHtml() : `<div class="empty">Loading…</div>`;
+  VIEWS.approvals.after=function(...a){ if(!inboxOn()) return oAfter?.apply(this,a); const at=inboxTab(); if(at==="stu") apprLoad(); if(at==="pr"||!S.prAll) prAllLoad().then(()=>{ if(S.view==="approvals"){ if(inboxTab()==="pr") fillRegion("lgRows",true); renderNavOnly(); } }); }; }
+/* after deciding entries or prints from the inbox, refresh the inbox */
+{ const o=runLog; runLog=async function(...a){ if(S.view==="approvals"){ fillRegion("apIn",true); inboxPaint(); return; } return o.apply(this,a); }; }
+{ const o=prAllLoad; prAllLoad=async function(...a){ const r=await o.apply(this,a); inboxPaint(); return r; }; }
+{ const o=apprLoad; apprLoad=async function(...a){ const r=await o.apply(this,a); inboxPaint(); return r; }; }
+/* badges: the Approvals tab carries the total; Students and Log no longer repeat it for those who decide */
+{ const o=navHtml; navHtml=function(){ let x=o(); if(!inboxOn()) return x; const n=inboxTotal();
+    x=x.replace(/(<a href="#(?:approvals|log)"[^>]*>(?:Approvals|Log))<span class="badge"[^>]*>[^<]*<\/span>/g,"$1").replace(/(<a href="#students"[^>]*>Students)<span class="badge"[^>]*>[^<]*<\/span>/,"$1");
+    if(n) x=x.replace(/(<a href="#approvals"[^>]*>Approvals)/,`$1<span class="badge" title="${INBOX().filter(t=>t[2]).map(t=>t[2]+" "+t[1].replace(/^\S+ /,"").toLowerCase()).join(" · ")}">${nf(n)}</span>`);
+    return x; }; }
+/* every "open" link goes to the inbox */
+{ const o=projBar; projBar=function(codes){ const x=o(codes); return inboxOn()? x.replace('data-id="log" data-p="tab=rev"','data-id="approvals" data-p="at=ent"').replace("(Log › Review entries)","(Approvals › Entries)").replace('data-id="students" data-p="tab=appr"','data-id="approvals" data-p="at=stu"').replace("(Students › Approvals)","(Approvals › Student records)") : x; }; }
+
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
    ===================================================================== */
