@@ -3370,12 +3370,13 @@ function apprNew(type, rec, extra, reason){ const u=me(); return {col:"approvals
 async function apprSend(items){ const ops=opsNew(); ops.set.push(...items); await DB.apply(ops); toast(`Sent to the DQ Office for approval (${items.length}). You will see the decision in the 🔔 bell.`); apprLoad(); }
 
 /* deciding */
+async function stuExists(a){ let L=await ensureStu(a.school); if(L.some(r=>r.id===a.stuId)) return true; if((S.stu[a.school]?.at||0)<Date.now()-60e3) L=await ensureStu(a.school,true); return L.some(r=>r.id===a.stuId); }
 async function apprDecide(list, how, note){ if(!list.length) return; if(role()==="hq"&&!String(note||"").trim()){ toast("The DQ Office must write a reason / remarks.",true); return; }
   const ops=opsNew(), done=[], skip=[], me0=me().name||"", day=isoDay(Date.now());
   if(!isSA()){ const so=list.filter(a=>a.saOnly); if(so.length){ toast(`${so.length} request${so.length>1?"s":""} can be decided only by the Super Admin — skipped.`,true); list=list.filter(a=>!a.saOnly); if(!list.length) return; } }
   for(const a of list){ const dec={status:how,decidedBy:me().uid,decidedByName:me0,decidedAt:TS,decidedMs:Date.now(),decNote:note||""};
     if(how==="approved"){ try{ await apprApply(ops,a); }catch(e){ skip.push(`${a.stuName}: ${e.message}`); continue; } }
-    else { if(a.type==="verify"&&a.stuId) ops.upd.push({col:"students",id:a.stuId,data:{vreq:DEL}});
+    else { if(a.type==="verify"&&a.stuId&&await stuExists(a)) ops.upd.push({col:"students",id:a.stuId,data:{vreq:DEL}});   // a deleted record is left alone, so the request still closes
       if(a.type==="tfr"&&a.tfrId) ops.upd.push({col:"transfers",id:a.tfrId,data:how==="rejected"?{status:"rejected",rejReason:note||"",rejBy:me0,rejAt:TS}:{status:"pending",accNote:note||""}}); }
     ops.upd.push({col:"approvals",id:a.id,data:dec}); done.push(a); }
   if(ops.set.length||ops.upd.length) await DB.apply(ops);
