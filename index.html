@@ -392,10 +392,21 @@ svg.ic{width:1.08em;height:1.08em;vertical-align:-.17em;fill:none;stroke:current
 :root[data-look=formal] .modal>div{border-radius:12px;border-top:3px solid var(--gold)}
 :root[data-look=formal] .umenu-list{border-radius:10px;box-shadow:0 10px 30px rgba(10,26,54,.18)}
 :root[data-look=formal] .note{border-left:3px solid var(--gold);border-radius:8px}
+
+/* v4.62 loading screen */
+.splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(1200px 700px at 30% 0%,#1d3b78 0%,#0b1b3a 55%,#07122a 100%);color:#f6f4ee;font-family:inherit;text-align:center;padding:24px;z-index:5}
+.splash img{width:88px;height:88px;border-radius:20px;box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 2px rgba(232,185,49,.6)}
+.splash .sp-org{font-size:16px;letter-spacing:.08em;color:#e8b931;font-weight:700}
+.splash .sp-name{font-size:30px;font-weight:800;line-height:1.15}
+.splash .sp-bar{width:220px;height:4px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden;margin-top:6px}
+.splash .sp-bar i{display:block;width:40%;height:100%;background:#e8b931;border-radius:4px;animation:spslide 1.1s ease-in-out infinite}
+@keyframes spslide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+.splash .sp-msg{font-size:14px;color:#bfcbe3;min-height:20px}
+@media (prefers-reduced-motion:reduce){.splash .sp-bar i{animation:none;width:100%}}
 </style>
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><div class="splash"><img src="icon-192.png" alt="" onerror="this.style.display='none'"><div><div class="sp-org">APEIs Peshawar Garrison</div><div class="sp-name">Strength Portal</div></div><div class="sp-bar"><i></i></div><div class="sp-msg">Opening the portal…</div></div></div>
 <div id="printView"></div>
 <div class="toast" id="toast"></div>
 <div id="modalRoot"></div>
@@ -467,7 +478,7 @@ const DEFAULT_LABELS = { cl:"Cl", sec:"Sec", inc:"Inc Sec", auth:"Auth", str:"Cu
   hLive:"Live strength", hSum:"Summary — school wise", hCons:"Consolidated class-wise", hCatCls:"Category-wise, class-wise", hEntries:"Entries by school" };
 const LABEL_GROUPS = [["Column headings",["cl","sec","inc","auth","str","g","b","sd","w","pct","net","school","total","gtotal","in","out","vac"]],["Dashboard boxes",["kMove","kTransit","kTreq","kDc","kCats","kDb","kToday"]],["Dashboard headings",["hLive","hSum","hCons","hCatCls","hEntries"]]];
 const DEFAULT_STAGES = [{name:"EYS",levels:["EYS-I","EYS-II","Pre-I"]},{name:"Primary",levels:["I","II","III"]},{name:"Middle",levels:["IV","V","VI","VII","VIII"]},{name:"Matric",levels:["IX","X"]},{name:"Inter",levels:["XI","XII"]},{name:"O & A Level (APSIS)",levels:["IG-1","O-II","O-III","AS","A-II"]}];
-const PERIODS = { cutoff:"Since daily cutoff", today:"Today (since midnight)", yesterday:"Yesterday", "7d":"Last 7 days", month:"This month", session:"This session", custom:"Custom dates" };
+const PERIODS = { cutoff:"Since daily cutoff", today:"Today (since midnight)", yesterday:"Yesterday", "7d":"Last 7 days", "30d":"Last 30 days", month:"This month", session:"This session", all:"All time", custom:"Custom dates" };
 const DEFAULT_WA = [
   { id:"daily", name:"Daily strength (short)",
     body:"*{org}*\n*Strength State — {date}*\n\nCurrent Str: *{str}* / Auth {auth} ({sd})\nGirls {girls} · Boys {boys}\nWaiting List: {wait}\nMovement {period}: In {in} · Out {out} · Net {net}\n\n{schools}\n\nIn transit: {transit}",
@@ -649,6 +660,8 @@ function periodWin(kind, from, to){
     case "today": return {from:d0.getTime(), to:now};
     case "yesterday": { const y=new Date(d0); y.setDate(y.getDate()-1); return {from:y.getTime(), to:d0.getTime()-1}; }
     case "7d": return {from:now-7*864e5, to:now};
+    case "30d": return {from:now-30*864e5, to:now};
+    case "all": return {from:0, to:now};
     case "month": { const m=new Date(d0); m.setDate(1); return {from:m.getTime(), to:now}; }
     case "session": return {from:Date.parse((ST().sessionStart||"2026-04-01")+"T00:00")||now-365*864e5, to:now};
     case "custom": return {from:Date.parse((from||isoDay(now))+"T00:00"), to:Date.parse((to||isoDay(now))+"T23:59:59")};
@@ -1037,7 +1050,7 @@ function goBack(){ if(S.navStack.length>1) history.back(); else go(homeView()); 
 
 function boot(){ setTimeout(actLogin,1200); setTimeout(()=>{ if(S.user&&role()!=="viewer") apprLoad(); },1500);
   const app=$("#app"); applyTheme(); document.title=ST().tabTitle||"APEIs Strength Portal";
-  if(!S.ready){ app.innerHTML=`<div class="login"><div class="panel">Loading…</div></div>`; return; }
+  if(!S.ready){ app.innerHTML=splashHtml(); return; }
   if(!S.user){ app.innerHTML = loginHtml(); return; }
   if(DEMO&&!S.user.pending){ const lk=lockFor(S.user,ST()); if(lk) S.user={...S.user,pending:true,setupDone:true,lockedOut:lk}; }
   if(S.user.pending || S.user.inactive || S.user.error){ app.innerHTML = gateHtml(); return; }
@@ -1171,12 +1184,13 @@ function statRow(label, r, cols, cls, attrs, ctx){ return `<tr class="${cls||""}
 const headRow = (first, cols) => `<tr><th>${h(first)}</th>${cols.map(k=>`<th class="n">${h(L(COLDEF[k]||k))}</th>`).join("")}</tr>`;
 
 /* ---------- Dashboard (one live page for PC and phone; the senior's QR opens here) ---------- */
-const dashPeriod = () => S.dashPeriod || (["cutoff","today","yesterday","7d"].includes(ST().defaultPeriod)?ST().defaultPeriod:"cutoff");
+const DASH_P = ["cutoff","today","yesterday","7d","30d","month","session","all"];
+const dashPeriod = () => S.dashPeriod || (DASH_P.includes(ST().defaultPeriod)?ST().defaultPeriod:"cutoff");
 const dashCode = () => S.dashSchool||mySchool()||schoolList()[0]?.code;
 const consSel = () => S.liveCons||ST().consGroup||"APSACS";
 VIEWS.dash = {
   shell:()=>`${heroHtml()}<div class="livehead"><div><h2>${h(L("hLive"))}</h2><span class="hint" style="margin:0" id="lvClock"></span></div>
-     <select class="in" style="width:auto" data-chg="dashPeriod" title="Which movements count as ${h(L("net"))}">${["cutoff","today","yesterday","7d"].map(k=>`<option value="${k}" ${dashPeriod()===k?"selected":""}>Movement: ${PERIODS[k]}</option>`).join("")}</select></div>
+     <select class="in" style="width:auto" data-chg="dashPeriod" title="Which movements count as ${h(L("net"))}">${DASH_P.map(k=>`<option value="${k}" ${dashPeriod()===k?"selected":""}>Movement: ${PERIODS[k]}${dashPeriod()===k&&S.longTxBusy?" — loading…":""}</option>`).join("")}</select></div>
     <div id="dKpi"></div><div class="panel" id="dStatus"></div>${canSeeStudents()?`<div class="panel"><div class="ph"><h2>Data bank — entered against strength</h2><button class="btn s" data-act="go" data-id="students" data-p="tab=chk">Open Data check ›</button></div><div class="scroll" id="dDb"></div></div>`:""}
     <div class="panel only-wide"><div class="ph"><h2>${h(L("hSum"))}</h2><span class="hint" style="margin:0">Click a school to open its classes below</span></div><div class="scroll" id="dSum"></div></div>
     <div id="dCards" class="cards only-narrow"></div>
@@ -6880,6 +6894,24 @@ function inboxPaint(){ if(S.view!=="approvals"||!inboxOn()) return; const el=$("
     return x; }; }
 /* every "open" link goes to the inbox */
 { const o=projBar; projBar=function(codes){ const x=o(codes); return inboxOn()? x.replace('data-id="log" data-p="tab=rev"','data-id="approvals" data-p="at=ent"').replace("(Log › Review entries)","(Approvals › Entries)").replace('data-id="students" data-p="tab=appr"','data-id="approvals" data-p="at=stu"').replace("(Students › Approvals)","(Approvals › Student records)") : x; }; }
+
+/* ---------- v4.62: the loading screen — the portal's own colours, name and badge, and what it is doing ---------- */
+function splashHtml(){ let org="", logo=""; try{ org=ST().org||localStorage.getItem("apeis_org")||""; logo=ST().logo||localStorage.getItem("apeis_logo")||""; }catch(e){}
+  const msg=S.loadMsg||(S.user?"Loading the schools and today's figures…":"Connecting securely…");
+  return `<div class="splash" role="status" aria-live="polite"><img src="${h(logo||"icon-192.png")}" alt="" onerror="this.style.display='none'"><div><div class="sp-org">${h(org||"APEIs Peshawar Garrison")}</div><div class="sp-name">Strength Portal</div></div><div class="sp-bar"><i></i></div><div class="sp-msg">${h(msg)}</div></div>`; }
+{ const o=boot; boot=function(...a){ const r=o.apply(this,a); if(S.ready){ try{ if(ST().org) localStorage.setItem("apeis_org",ST().org); if(ST().logo&&String(ST().logo).length<200000) localStorage.setItem("apeis_logo",ST().logo); }catch(e){} } return r; }; }
+
+/* ---------- v4.63: movement over longer periods (30 days, this month, this session, all time) ---------- */
+/* the page keeps only the last 8 days of entries; for a longer period the entries are fetched once and kept for 5 minutes */
+const LONG_P = ["30d","month","session","all"];
+function longTxWanted(w){ return w && w.from < Date.now()-8*864e5+36e5; }
+async function longTxLoad(w){ if(S.longTxBusy) return; const key=w.from; if(S.longTx&&S.longTx.from<=key&&Date.now()-S.longTx.at<5*60e3) return;
+  S.longTxBusy=true; try{ const rows=await DB.fetchTx(Math.max(0,w.from-864e5), Date.now()); S.longTx={from:key,at:Date.now(),rows:(typeof hideSA==="function"?hideSA(rows):rows)}; }catch(e){ toast("Could not load the older entries: "+e.message,true); S.longTx={from:key,at:Date.now(),rows:[]}; } finally{ S.longTxBusy=false; } refresh(); }
+{ const o=moveCounts; moveCounts=function(code,rows,w){ if(rows===S.recentTx&&longTxWanted(w)){ if(!S.longTx||S.longTx.from>w.from||Date.now()-S.longTx.at>=5*60e3) longTxLoad(w);
+      if(S.longTx){ const M=new Map(S.longTx.rows.map(t=>[t.id,t])); for(const t of S.recentTx||[]) M.set(t.id,t); rows=[...M.values()]; } }
+    return o(code,rows,w); }; }
+const longRows = w => { if(!longTxWanted(w)) return null; if(!S.longTx||S.longTx.from>w.from||Date.now()-S.longTx.at>=5*60e3) longTxLoad(w); if(!S.longTx) return null; const M=new Map(S.longTx.rows.map(t=>[t.id,t])); for(const t of S.recentTx||[]) M.set(t.id,t); return [...M.values()]; };
+{ const o=kpiHtml; kpiHtml=function(codes,w,rows,kind){ return o(codes,w,(rows===S.recentTx&&longRows(w))||rows,kind); }; }
 
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
