@@ -3373,6 +3373,8 @@ async function apprSend(items){ const ops=opsNew(); ops.set.push(...items); awai
 async function stuExists(a){ let L=await ensureStu(a.school); if(L.some(r=>r.id===a.stuId)) return true; if((S.stu[a.school]?.at||0)<Date.now()-60e3) L=await ensureStu(a.school,true); return L.some(r=>r.id===a.stuId); }
 async function apprDecide(list, how, note){ if(!list.length) return; if(role()==="hq"&&!String(note||"").trim()){ toast("The DQ Office must write a reason / remarks.",true); return; }
   const ops=opsNew(), done=[], skip=[], me0=me().name||"", day=isoDay(Date.now());
+  // check against the schools' lists as they are on the server now (records may have been deleted or added since this browser loaded them)
+  for(const sc of new Set(list.filter(a=>a.stuId).map(a=>a.school))) if((S.stu[sc]?.at||0)<Date.now()-60e3) await ensureStu(sc,true);
   if(!isSA()){ const so=list.filter(a=>a.saOnly); if(so.length){ toast(`${so.length} request${so.length>1?"s":""} can be decided only by the Super Admin — skipped.`,true); list=list.filter(a=>!a.saOnly); if(!list.length) return; } }
   for(const a of list){ const dec={status:how,decidedBy:me().uid,decidedByName:me0,decidedAt:TS,decidedMs:Date.now(),decNote:note||""};
     if(how==="approved"){ try{ await apprApply(ops,a); }catch(e){ skip.push(`${a.stuName}: ${e.message}`); continue; } }
@@ -6781,6 +6783,42 @@ Object.assign(EXTRA_ACT,{
       if(!n) return; try{ await DB.apply(ops); toast(`${n} request${n>1?"s":""} ${ok?"approved":"not approved — the clerk sees the reason"}.`); }catch(e){ toast(e.message,true); } renderView(); };
     ok ? ask(`Approve ${ids.length} day care request${ids.length>1?"s":""}?`,"The figures and children ticked go into the day care register.","Approve",()=>go("")) : ask(`Reject ${ids.length} day care request${ids.length>1?"s":""}?`,"Write the reason the clerk will see (the same reason for all of them).","Reject",go,true); }
 });
+
+/* ---------- v4.57: a record deleted or moved to Trash takes its waiting requests with it ---------- */
+/* (otherwise the DQ Office is left with requests for records that no longer exist) */
+{ const o=DB.apply.bind(DB); DB.apply=async function(ops,...a){ let n=0;
+    try{ const ids=new Set((ops?.del||[]).filter(d=>d.col==="students").map(d=>d.id));
+      if(ids.size&&role()!=="viewer"){ if(!S.apprs) await apprLoad();
+        for(const p of (S.apprs||[]).filter(p=>p.status==="pending"&&!p._busy&&p.stuId&&ids.has(p.stuId))){ (ops.upd ||= []).push({col:"approvals",id:p.id,data:{status:"withdrawn",decNote:"the record was deleted or moved to Trash",decidedBy:me().uid,decidedByName:me().name||"",decidedMs:Date.now()}}); p.status="withdrawn"; n++; } } }catch(e){}
+    const r=await o(ops,...a); if(n){ setTimeout(()=>toast(`${n} waiting request${n>1?"s":""} for ${n>1?"these records were":"this record was"} closed as well.`),1200); apprLoad(); } return r; }; }
+/* the "N entries waiting for approval" bar on the Dashboard says what they are and opens them */
+{ const o=projBar; projBar=function(codes){ const x=o(codes); if(!x||!canDecide()) return x; const tx=(S.recentTx||[]).filter(t=>t.status==="pending"&&codes.some(c=>t.school===c||t.toSchool===c)).length, n=codes.reduce((a,c)=>a+projItems(c).length,0)-tx;
+    const btns=`${tx?`<button class="btn s p" data-act="go" data-id="log" data-p="tab=rev">Open the ${tx} entr${tx===1?"y":"ies"} (Log › Review entries)</button>`:""}${n>0?`<button class="btn s" data-act="go" data-id="students" data-p="tab=appr">Open the ${n} student request${n===1?"":"s"} (Students › Approvals)</button>`:""}`;
+    return x.replace(/\)\.<\/span>/, `). <span class="mini mute">${tx?`${tx} admission / withdrawal entr${tx===1?"y":"ies"} by the clerks`:""}${tx&&n>0?" · ":""}${n>0?`${n} change${n===1?"":"s"} of class / transfer / details`:""}.</span></span>${btns}`); }; }
+
+/* ---------- v4.58: a clerk cannot delete — "Move to Trash" becomes a request to the DQ Office / Super Admin ---------- */
+APPR_T.trash = ["🗑 Move to Trash","t-out"];
+{ const o=apprApply; apprApply=async function(ops,a){ if(a.type!=="trash") return o(ops,a);
+    const rec=(await ensureStu(a.school)).find(r=>r.id===a.stuId); if(!rec) return;   // already gone: nothing to do, the request just closes
+    const t=stuToTrash(rec, "asked by "+(a.byName||"the school")+(a.reason?": "+a.reason:"")); ops.set.push(...t.set); (ops.del ||= []).push(...(t.del||[])); }; }
+/* the auto-close of v4.57 must not close the very requests being decided in the same write */
+{ const o=DB.apply; DB.apply=async function(ops,...a){ const busy=new Set((ops?.upd||[]).filter(u=>u.col==="approvals").map(u=>u.id));
+    if(busy.size){ for(const p of S.apprs||[]) if(busy.has(p.id)&&p.status==="pending") p._busy=1; }
+    try{ return await o.call(this,ops,...a); } finally { for(const p of S.apprs||[]) delete p._busy; } }; }
+const isClerkTrash = () => role()==="clerk";
+function trashReqDlg(recs){ if(!recs.length) return toast("Tick the students first.",true);
+  ask(`Ask to move ${recs.length} student${recs.length>1?"s":""} to Trash?`,`A school cannot delete records itself. This sends ${recs.length>1?"them":"it"} to the DQ Office / Super Admin, who decide. Write the reason (e.g. left the school, entered twice, wrong school).<br><span class="mini">${recs.slice(0,6).map(r=>h(r.name)).join(", ")}${recs.length>6?` and ${recs.length-6} more`:""}</span>`,"Send for approval",async why=>{
+    if(!String(why||"").trim()) return toast("Write the reason.",true);
+    const have=new Set((S.apprs||[]).filter(a=>a.status==="pending"&&a.type==="trash").map(a=>a.stuId)), L=recs.filter(r=>!have.has(r.id));
+    if(!L.length) return toast("These are already waiting for a decision.");
+    await apprSend(L.map(r=>apprNew("trash",r,{},why))); },true); }
+{ const o=EXTRA_ACT.regTrash; EXTRA_ACT.regTrash=function(...a){ if(!isClerkTrash()) return o.apply(this,a);
+    const ids=$$("#sList [data-sel]").filter(x=>x.checked).map(x=>x.dataset.sel), all=schoolList().flatMap(s=>stuOf(s.code)||[]), M=new Map(all.map(x=>[x.id,x]));
+    trashReqDlg(ids.map(id=>M.get(id)).filter(Boolean)); }; }
+EXTRA_ACT.trashReq = () => { const r=S.sp?.rec; if(r) trashReqDlg([r]); };
+{ const o=stuPageHtml; stuPageHtml=function(){ let x=o(); const r=S.sp?.rec; if(!isClerkTrash()||!r||S.sp.isNew||!canEnter(r.school)) return x;
+    const w=(S.apprs||[]).some(a=>a.status==="pending"&&a.type==="trash"&&a.stuId===r.id);
+    return x.replace(/(<button class="btn" data-act="classReq"[^>]*>[^<]*<\/button>)/, `$1${w?`<span class="tag t-mid">🗑 Trash asked — waiting</span>`:`<button class="btn r" data-act="trashReq" title="Ask the DQ Office to remove this record">🗑 Ask to move to Trash</button>`}`); }; }
 
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
