@@ -4,6 +4,7 @@ The module is published as a separate static route at /hr/, linked from the exis
 
 ## Prototype functionality
 - Teacher database, with campus list read from the existing schools collection
+- CSV bulk import with required-field, campus, designation and duplicate-employee-ID validation; template download and preview before insertion
 - External applicant register
 - Private applicant CV upload/download
 - Private teacher service-record upload/download
@@ -28,7 +29,7 @@ GitHub Pages only serves static files. Firestore and Storage security rules enfo
 6. Only then merge the pull request and enter real data.
 
 ## Still to complete before full production
-- Validated bulk Excel/CSV import and reconciliation
+- XLSX import, historical-data reconciliation and bulk record-update tooling
 - Expanded recruitment-specific approval routing and configurable approval matrices
 - CV parsing and structured qualification/experience extraction with human verification
 - Expanded analytics, backups/restore tests, retention policy, privacy notice and security review
