@@ -39,5 +39,15 @@ service cloud.firestore {
     match /hr_confidential/{id} {
       allow read, create, update, delete: if hq();
     }
+
+    // Append-only activity trail. Regular active HR users may create their
+    // own event; only HQ can inspect it; no client may edit or delete events.
+    match /hr_audit/{id} {
+      allow create: if activeUser()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorRole == profile().role;
+      allow read: if hq();
+      allow update, delete: if false;
+    }
   }
 }
