@@ -1,0 +1,37 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function profile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+    function activeHQ() {
+      return signedIn()
+        && profile().active == true
+        && profile().role in ['superadmin', 'hq'];
+    }
+    function activePrincipalForTeacher(teacherId) {
+      return signedIn()
+        && profile().active == true
+        && profile().role == 'principal'
+        && firestore.get(/databases/(default)/documents/hr_teachers/$(teacherId)).data.campus == profile().school;
+    }
+    function allowedDocumentType() {
+      return request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    }
+    match /hr-cvs/{applicantId}/{fileName} {
+      allow read: if activeHQ();
+      allow create, update: if activeHQ() && allowedDocumentType();
+      allow delete: if activeHQ();
+    }
+    match /hr-service-records/{teacherId}/{fileName} {
+      allow read: if activeHQ() || activePrincipalForTeacher(teacherId);
+      allow create, update: if (activeHQ() || activePrincipalForTeacher(teacherId)) && allowedDocumentType();
+      allow delete: if activeHQ();
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
