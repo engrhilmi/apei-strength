@@ -9,6 +9,7 @@ The module is published as a separate static route at /hr/, linked from the exis
 - Private teacher service-record upload/download
 - Vacancy register and explainable criteria-based matching
 - Performance/potential assessments with HQ approve / return actions
+- Principal → HQ → Super Admin staffing request workflow with recorded review remarks
 - Separate HQ-only confidential remarks collection
 - Append-only HR activity audit log and HQ audit view
 - CSV export for the teacher register
@@ -28,7 +29,7 @@ GitHub Pages only serves static files. Firestore and Storage security rules enfo
 
 ## Still to complete before full production
 - Validated bulk Excel/CSV import and reconciliation
-- Full multi-level recruitment and staff movement approval workflow
+- Expanded recruitment-specific approval routing and configurable approval matrices
 - CV parsing and structured qualification/experience extraction with human verification
 - Expanded analytics, backups/restore tests, retention policy, privacy notice and security review
 - Browser/device testing and operational sign-off
