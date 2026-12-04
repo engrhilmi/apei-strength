@@ -1006,7 +1006,7 @@ const NAV = [
 ];
 /* pages reached by clicking (not tabs) */
 /* other APEIs portals (same logins) — listed in ☰ → Portals; add future portals here */
-const PORTALS = [ {name:"Staff portal", icon:"👥", url:"staff/", show:()=>role()!=="viewer"||me().stuView===true} ];
+const PORTALS = [ {name:"Staff portal", icon:"👥", url:"staff/", show:()=>role()!=="viewer"||me().stuView===true}, {name:"Central HR & Talent Management", icon:"🧑‍💼", url:"hr/", show:()=>["superadmin","hq","principal"].includes(role())} ];
 const canEntry = () => isSA()||role()==="hq"||role()==="clerk";
 const HIDDEN = [["entry",canEntry],["find",()=>canSeeStudents()],["student",()=>canSeeStudents()],["drill",()=>true]];
 const allowed = v => NAV.some(n=>n[0]===v && n[2]()) || HIDDEN.some(n=>n[0]===v && n[1]());
