@@ -1335,7 +1335,7 @@ function txTable(rows, actions, sel){
   return `<table><tr>${sel?`<th><input type="checkbox" data-selall="1" title="Select all" style="width:18px;height:18px"></th>`:""}<th>#</th><th>Date</th><th>Entered</th><th>School</th><th>Action</th><th>Class – Sec</th><th>Student</th><th>Father</th><th>G/B</th><th>Category</th><th>Adm No</th><th>By</th><th>Remarks</th>${actions?"<th></th>":""}</tr>${rows.map((t,ti)=>{ const ts=TX_ST[t.status];
     return `<tr class="click ${["void","rejected","cancelled"].includes(t.status)?"void":""}" data-act="openTx" data-id="${h(t.id)}" title="Open this student's record">${sel?`<td><input type="checkbox" data-sel="${h(t.id)}" style="width:18px;height:18px"></td>`:""}<td class="mute">${ti+1}</td><td>${fmtD(tTime(t))}</td><td class="mute">${fmtDT(t.atMs)}</td><td>${h(t.school)}</td><td>${txLabel(t)}</td><td>${h(t.cl)} - ${h(t.sec)}${t.toSec?` → ${h(t.toSec)}`:""}${t.toSchool?` → ${h(t.toSchool==="__other"?t.ext:t.toSchool)}`:""}${t.fromSchool?` ← ${h(t.fromSchool)}`:""}${t.action==="APEI_IN"&&t.ext?` ← ${h(t.ext)}`:""}</td>
     <td>${h(t.name)}</td><td>${h(t.father)}</td><td>${t.gender==="g"?"G":"B"}</td><td>${h(catLabel(t.cat))}</td><td>${h(t.admNo)}</td><td>${h(t.byName)}${hqUids().has(t.by)?` <span class="tag t-mid" title="Entered by the DQ Office itself — not through Approvals">DQ entry</span>`:""}</td><td>${h(t.remarks)}${ts?` <span class="tag ${ts[0]}">${ts[1]}${t.voidReason||t.rejReason?": "+h(t.voidReason||t.rejReason):""}</span>`:""}${t.status==="ok"&&t.rev===false?` <span class="tag t-mid">not reviewed</span>`:""}${t.approvedBy?` <span class="mute" title="approved ${h(fmtDT(toMs(t.approvedAt)))}">✓ ${h(t.approvedBy)}</span>`:""}</td>
-    ${actions?`<td style="white-space:nowrap">${canDecide()&&t.status==="ok"&&!t.tfrId?`<button class="btn s" data-act="txFix" data-id="${h(t.id)}" title="Correct this entry">✎</button> `:""}${canVoid(t)?`<button class="btn s r" data-act="voidTx" data-id="${h(t.id)}">${isSA()||role()==="hq"?"Void":"Undo"}</button>`:t.status==="pending"&&t.by===me().uid?`<button class="btn s" data-act="txCancel" data-id="${h(t.id)}">Cancel</button>`:""}</td>`:""}</tr>`; }).join("")}</table>`;
+    ${actions?`<td style="white-space:nowrap">${canDecide()&&t.status==="ok"&&!t.tfrId?`<button class="btn s" data-act="txFix" data-id="${h(t.id)}" title="Correct this entry">✎</button> `:""}${canVoid(t)?`<button class="btn s r" data-act="voidTx" data-id="${h(t.id)}">${isSA()||role()==="hq"?"Void":"Undo"}</button>`:t.status==="pending"&&t.by===me().uid?`<button class="btn s" data-act="txCancel" data-id="${h(t.id)}">Cancel</button>`:t.status==="returned"&&t.by===me().uid?`<button class="btn s p" data-act="txResend" data-id="${h(t.id)}" title="Send it for approval again">↻ Send again</button> <button class="btn s r" data-act="txCancel" data-id="${h(t.id)}" title="Withdraw this entry">🗑 Withdraw</button>`:""}</td>`:""}</tr>`; }).join("")}</table>`;
 }
 
 function wireCombo(){
@@ -2934,10 +2934,16 @@ async function approveTx(list){ const ops=opsNew(), skip=[];
     if(t.status!=="pending") continue; const k=actDef(t.action).kind;
     if(KIND_D[k]<0||k==="sec"){ const kk=left(t); if(sim[kk]<=0){ skip.push(`${t.name} (${t.cl}-${t.sec}): no ${t.gender==="g"?"girl":"boy"} left on roll`); continue; } sim[kk]--; }
     const tx=clone(t); for(const f of ["status","atMs","at","by","byName","rev"]) delete tx[f]; if(tx.effMs===undefined) delete tx.effMs;
-    const n0=ops.set.length; buildTxOps(ops,tx); const o=ops.set.slice(n0).find(x=>x.col==="transactions"&&x.id===t.id);
+    const L0={set:ops.set.length,upd:ops.upd.length,inc:(ops.inc||[]).length,del:(ops.del||[]).length}, n0=L0.set;
+    try{ buildTxOps(ops,tx); }catch(e){   // one entry that cannot be applied is skipped; the others are still approved
+      ops.set.length=L0.set; ops.upd.length=L0.upd; if(ops.inc) ops.inc.length=L0.inc; if(ops.del) ops.del.length=L0.del;
+      if((KIND_D[k]<0||k==="sec")&&sim[K(t.cl,t.sec,t.gender)]!==undefined) sim[K(t.cl,t.sec,t.gender)]++;
+      skip.push(`${t.name}${t.admNo?` (Adm ${t.admNo})`:""}, ${t.school} ${t.cl}-${t.sec}: ${/data bank/.test(e.message)?"not in the school's data bank":e.message}`); continue; }
+    const o=ops.set.slice(n0).find(x=>x.col==="transactions"&&x.id===t.id);
     if(o){ o.data.at=t.at??TS; o.data.by=t.by; o.data.byName=t.byName||""; o.data.approvedBy=me().name||""; o.data.approvedAt=TS; o.data.rev=true; } }
   if(ops.set.length||ops.upd.length) await DB.apply(ops);
-  toast(`${list.length-skip.length} entr${list.length-skip.length===1?"y":"ies"} approved.`+(skip.length?` Not approved: ${skip.join("; ")}.`:""), !!skip.length); }
+  const ok=list.length-skip.length;
+  toast(`${ok} entr${ok===1?"y":"ies"} approved.`+(skip.length?` ${skip.length} not approved (still waiting): ${skip.slice(0,5).join("; ")}${skip.length>5?` and ${skip.length-5} more`:""}. Add those students to the school's data bank (Students › Register), or reject the entries.`:""), !!skip.length); }
 async function rejectTx(list, reason){ const ops=opsNew();
   for(const t of list){ if(t.status==="pending") ops.upd.push({col:"transactions",id:t.id,data:{status:"rejected",rejReason:reason||"",rejBy:me().name||"",rejAt:TS}});
     else if(t.status==="ok"){ voidToOps(ops,t,"Rejected in review"+(reason?": "+reason:"")); ops.upd.push({col:"transactions",id:t.id,data:{rev:true}}); } }
@@ -6912,6 +6918,31 @@ async function longTxLoad(w){ if(S.longTxBusy) return; const key=w.from; if(S.lo
     return o(code,rows,w); }; }
 const longRows = w => { if(!longTxWanted(w)) return null; if(!S.longTx||S.longTx.from>w.from||Date.now()-S.longTx.at>=5*60e3) longTxLoad(w); if(!S.longTx) return null; const M=new Map(S.longTx.rows.map(t=>[t.id,t])); for(const t of S.recentTx||[]) M.set(t.id,t); return [...M.values()]; };
 { const o=kpiHtml; kpiHtml=function(codes,w,rows,kind){ return o(codes,w,(rows===S.recentTx&&longRows(w))||rows,kind); }; }
+
+/* ---------- v4.65: entries — Return for correction, Delete (SA / DQ), and the clerk's Send again / Withdraw ---------- */
+TX_ST.returned = ["t-mid","returned for correction"];
+const revSel = () => selectedTx().filter(t=>t.status==="pending");
+{ const o=_revBody; _revBody=function(rows,pend,unrev){ const x=o(rows,pend,unrev); if(!canDecide()||!rows.length) return x;
+    return x.replace(/(<button[^>]*data-act="revNo"[^>]*>[\s\S]*?<\/button>)/, `<button class="btn s" data-act="revRet" title="Send back to the clerk who made it, with your note">↩ Return selected</button>$1<button class="btn s" data-act="revDel" title="Remove entries that should not exist (duplicates, tests) — kept in the Log as deleted">🗑 Delete selected</button>`); }; }
+Object.assign(EXTRA_ACT,{
+  revRet: () => { const L=revSel(); if(!L.length) return toast("Tick the entries to return.",true);
+    ask(`Return ${L.length} entr${L.length===1?"y":"ies"} for correction?`,"Each goes back to the clerk who made it, with your note. The clerk can correct the cause (e.g. add the student to the data bank) and send it again, or withdraw it.","Return",async why=>{
+      if(!String(why||"").trim()) return toast("Write what needs correcting.",true);
+      const ops=opsNew(); for(const t of L) ops.upd.push({col:"transactions",id:t.id,data:{status:"returned",retReason:why,retBy:me().name||"",retAt:TS}});
+      await DB.apply(ops); toast(`${L.length} entr${L.length===1?"y":"ies"} returned to the clerk${L.length===1?"":"s"}.`); runLog(); },true); },
+  revDel: () => { const L=revSel(); if(!L.length) return toast("Tick the entries to delete.",true);
+    ask(`Delete ${L.length} waiting entr${L.length===1?"y":"ies"}?`,"Use this for entries that should never have been made (duplicates, tests). They leave the queue and never change strength; the Log keeps them marked “deleted by "+h(me().name||"")+"”. To tell the clerk why, use Reject or Return instead.","Delete",async()=>{
+      const ops=opsNew(); for(const t of L) ops.upd.push({col:"transactions",id:t.id,data:{status:"cancelled",cancelNote:"deleted by "+(me().name||""),cancelBy:me().name||"",cancelAt:TS}});
+      await DB.apply(ops); toast(`${L.length} entr${L.length===1?"y":"ies"} deleted.`); runLog(); }); },
+  txResend: el => { const t=(S.recentTx||[]).concat(S.logRows||[]).find(x=>x.id===el.dataset.id); ask("Send this entry for approval again?",t?.retReason?`The note was: “${h(t.retReason)}”. Send again only after correcting that.`:"","Send again",async()=>{
+      await DB.apply({set:[],inc:[],upd:[{col:"transactions",id:el.dataset.id,data:{status:"pending",resentAt:TS}}]}); toast("Sent for approval again."); refresh(); }); }
+});
+/* the clerk sees what came back to him, at the top of his Entries page */
+const myReturned = () => (S.recentTx||[]).filter(t=>t.status==="returned"&&t.by===me().uid);
+function myRetHtml(){ const R=myReturned(); return R.length?`<div class="panel" style="border:2px solid #ca8a04"><h2>↩ ${R.length} entr${R.length===1?"y":"ies"} returned to you for correction</h2><p class="hint" style="margin-top:0">Correct the cause, then press <b>↻ Send again</b>. If the entry was wrong, press <b>🗑 Withdraw</b> and enter it again correctly.</p>
+      <div class="scroll"><table><tr><th>Date</th><th>Action</th><th>Class</th><th>Student</th><th>Adm No</th><th>Note from the DQ Office</th><th></th></tr>${R.map(t=>`<tr><td class="mini">${h(fmtDT(t.atMs))}</td><td>${h(actDef(t.action).label||t.action)}</td><td>${h(t.cl)}-${h(t.sec)}</td><td><b>${h(t.name||"")}</b></td><td>${h(t.admNo||"")}</td><td class="neg">${h(t.retReason||"")}<div class="mini mute">${h(t.retBy||"")}</div></td><td style="white-space:nowrap"><button class="btn s p" data-act="txResend" data-id="${h(t.id)}">↻ Send again</button> <button class="btn s r" data-act="txCancel" data-id="${h(t.id)}">🗑 Withdraw</button></td></tr>`).join("")}</table></div></div>`:""; }
+{ const o=VIEWS.entry.shell; VIEWS.entry.shell=function(...a){ return `<div id="myRet"></div>`+o.apply(this,a); }; VIEWS.entry.regions ||= {}; VIEWS.entry.regions.myRet = myRetHtml; }
+{ const o=navHtml; navHtml=function(){ let x=o(); if(role()!=="clerk") return x; const n=myReturned().length; return n?x.replace(/(<a href="#(?:entry|waiting)"[^>]*>[^<]*)/,`$1<span class="badge" title="Entries returned to you for correction">${n}</span>`):x; }; }
 
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
