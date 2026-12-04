@@ -6002,7 +6002,7 @@ const badCat = r => !r.cat || !cats().includes(r.cat);
   let y=x.replace(/<th class="n">Not categorised<\/th><\/tr>/,`<th class="n">Not categorised</th><th class="n">Students in the data bank without a valid category</th></tr>`)
      .replace(/(<tr class="click" data-act="go" data-id="drill" data-p="[^"]*school=([^&"]+)&amp;cl=([^"]+)"[\s\S]*?)<\/tr>/g,(m,pre,sc,cl)=>{ const n=by[decodeURIComponent(sc)+"|"+decodeURIComponent(cl.replace(/&amp;/g,"&"))]||0; return `${pre}<td class="n">${n?`<b class="dn" data-act="setP" data-p="${h(qs({nclist:decodeURIComponent(sc)+"|"+decodeURIComponent(cl)}))}">${n}</b>`:`<span class="mute">0</span>`}</td></tr>`; });
   const L2=p.nclist?R.filter(r=>p.nclist==="ALL"||(r.school+"|"+r.cl)===p.nclist):[];
-  const list=canSeeStudents()?`<div style="margin-top:10px"><b>${R.length} student${R.length===1?"":"s"} on roll in the data bank have no category, or a category not in the list.</b> ${R.length?`<button class="btn s ${p.nclist==="ALL"?"p":""}" data-act="setP" data-p="nclist=ALL">See all ${R.length}</button>`:""}
+  const list=canSeeStudents()?`<div style="margin-top:10px"><b>${R.length} student${R.length===1?"":"s"} on roll in the data bank have no category, or a category not in the list.</b> <span class="mute">(This list is from the student records in the data bank; the figures above are from the strength figures — the two are counted separately.)</span> ${R.length?`<button class="btn s ${p.nclist==="ALL"?"p":""}" data-act="setP" data-p="nclist=ALL">See all ${R.length}</button>`:""}
     ${L2.length?`<div class="scroll" style="margin-top:6px;max-height:420px"><table><tr><th>#</th><th>School</th><th>Class – Sec</th><th>Adm No</th><th>Name</th><th>Father</th><th>Category as written</th></tr>${L2.map((r,i)=>`<tr class="click" data-act="openStu" data-id="${h(r.id)}"><td class="mute">${i+1}</td><td>${h(r.school)}</td><td>${h(r.cl)}-${h(r.sec)}</td><td>${h(r.admNo||"")}</td><td><b>${h(r.name)}</b></td><td>${h(r.father||"")}</td><td class="neg">${h(r.cat||"(blank)")}</td></tr>`).join("")}</table></div><p class="hint">Click a student to open the record and choose the category.</p>`:""}
     <p class="hint">If a class shows a difference but <b>no</b> students here, the difference is in the <b>figures</b>, not in the student records: an admission or withdrawal was entered without a category, or the category sheet was loaded with a different total. Correct the figures in <b>Setup → Category figures</b>${isSA()?", or use 🔧 Check &amp; repair":""}.</p></div>`:"";
   return y.replace(/<\/div>$/,list+"</div>"); }; }
@@ -6950,6 +6950,24 @@ function myRetHtml(){ const R=myReturned(); return R.length?`<div class="panel" 
       <div class="scroll"><table><tr><th>Date</th><th>Action</th><th>Class</th><th>Student</th><th>Adm No</th><th>Note from the DQ Office</th><th></th></tr>${R.map(t=>`<tr><td class="mini">${h(fmtDT(t.atMs))}</td><td>${h(actDef(t.action).label||t.action)}</td><td>${h(t.cl)}-${h(t.sec)}</td><td><b>${h(t.name||"")}</b></td><td>${h(t.admNo||"")}</td><td class="neg">${h(t.retReason||"")}<div class="mini mute">${h(t.retBy||"")}</div></td><td style="white-space:nowrap"><button class="btn s p" data-act="txResend" data-id="${h(t.id)}">↻ Send again</button> <button class="btn s r" data-act="txCancel" data-id="${h(t.id)}">🗑 Withdraw</button></td></tr>`).join("")}</table></div></div>`:""; }
 { const o=VIEWS.entry.shell; VIEWS.entry.shell=function(...a){ return `<div id="myRet"></div>`+o.apply(this,a); }; VIEWS.entry.regions ||= {}; VIEWS.entry.regions.myRet = myRetHtml; }
 { const o=navHtml; navHtml=function(){ let x=o(); if(role()!=="clerk") return x; const n=myReturned().length; return n?x.replace(/(<a href="#(?:entry|waiting)"[^>]*>[^<]*)/,`$1<span class="badge" title="Entries returned to you for correction">${n}</span>`):x; }; }
+
+/* ---------- v4.67: leftovers of deleted students in the search index are cleared by themselves ----------
+   The "not categorised" list, search and drill-downs read the small index (stuIdx). Records deleted in bulk could stay in it.
+   When such a list is shown (or a record page finds nothing), that school's register is read once and its index rewritten from it. */
+const GS={};
+async function ghostSweep(codes, force){ if(!(canDecide()||isSA())) return 0; const out={}; let tot=0;
+  for(const c of codes){ if(!c||!S.schools[c]) continue; if(!force&&GS[c]&&Date.now()-GS[c]<600000) continue; GS[c]=Date.now();
+    let live; try{ live=await ensureStu(c,true); }catch(e){ continue; }          // could not read the register → change nothing
+    const ids=new Set(live.map(r=>r.id)), ix=S.idx?.[c]||{}, g=Object.keys(ix).filter(id=>!ids.has(id)), miss=live.filter(r=>!ix[r.id]).length;
+    if(!g.length&&!miss) continue; const i={}; for(const r of live) i[r.id]=idxArr(r);
+    try{ await DB.apply({set:[{col:"stuIdx",id:c,data:{i},_idx:1}],upd:[],inc:[]},true); if(S.idx) S.idx={...S.idx,[c]:i}; if(g.length){ out[c]=g.length; tot+=g.length; } }catch(e){} }
+  if(tot){ toast(`${tot} leftover entr${tot>1?"ies":"y"} of students deleted earlier (${Object.entries(out).map(([c,k])=>c+" "+k).join(", ")}) removed from the lists.`); refresh(); }
+  return tot; }
+{ const o=nocatHtml; nocatHtml=function(codes){ const R=nocatRows().filter(r=>codes.includes(r.school)); if(R.length) setTimeout(()=>ghostSweep([...new Set(R.map(r=>r.school))]),50); return o(codes); }; }
+{ const o=loadStuPage; loadStuPage=async function(){ await o(); const id=S.params.id; if(!S.sp?.err||!id) return;
+    const c=Object.keys(S.idx||{}).find(k=>S.idx[k]?.[id]); if(!c) return;
+    S.sp.err=`This student record no longer exists — it was deleted earlier. Only a leftover of it was still in the lists (search, “not categorised”, etc.)${canDecide()||isSA()?"; it is being removed now.":". Ask the Super Admin to clear it (Setup → Backup & data → Rebuild search index)."}`; fillRegion("spBody",true);
+    if(canDecide()||isSA()) ghostSweep([c],true); }; }
 
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
