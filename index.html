@@ -6749,7 +6749,14 @@ async function ncApply(idx){ const sel=idx.map(i=>$("#ncw"+i)).filter(s=>s&&s.va
   const R=nocatRows(), ops=opsNew(), map={}; let n=0;
   for(const s of sel){ const w=s.dataset.w, to=s.value; for(const r of R.filter(r=>String(r.cat||"").trim()===w)){ ops.upd.push({col:"students",id:r.id,data:{cat:to}}); n++; } if(w) map[norm(w)]=to; }
   if(!n) return; ask(`Set the category of ${n} student${n>1?"s":""}?`, sel.map(s=>`“${h(s.dataset.w||"(blank)")}” → <b>${h(s.value)}</b>`).join("<br>"), "Apply", async()=>{
-    await DB.apply(ops); if(isSA()&&Object.keys(map).length) await saveSettings({catAlias:{...(ST().catAlias||{}),...map}},"");
+    // the list comes from the search index; records deleted since may still be in it — check against the records themselves
+    const sch=[...new Set(R.map(r=>r.school))], live=new Set(), gone={};
+    for(const c of sch){ for(const r of await ensureStu(c,true)) live.add(r.id); }
+    ops.upd=ops.upd.filter(u=>{ if(live.has(u.id)) return true; const r=R.find(x=>x.id===u.id); (gone[r?.school||"?"] ||= 0); gone[r?.school||"?"]++; return false; });
+    const nGone=Object.values(gone).reduce((a,b)=>a+b,0);
+    if(nGone) for(const c of Object.keys(gone)){ const i={}; for(const r of S.stu[c]?.rows||[]) i[r.id]=idxArr(r); ops.set.push({col:"stuIdx",id:c,data:{i},_idx:1}); }   // the index for that school is rewritten without them
+    n=ops.upd.length; if(!n&&!nGone) return;
+    await DB.apply(ops); if(nGone) setTimeout(()=>toast(`${nGone} of the listed students no longer exist (deleted earlier: ${Object.entries(gone).map(([c,k])=>c+" "+k).join(", ")}); they were removed from the list.`),1500); if(isSA()&&Object.keys(map).length) await saveSettings({catAlias:{...(ST().catAlias||{}),...map}},"");
     toast(`${n} student${n>1?"s":""} corrected.`); refresh(); }); }
 Object.assign(EXTRA_ACT,{ ncApply: el => ncApply([+el.dataset.i]), ncApplyAll: () => ncApply([...document.querySelectorAll("[id^=ncw]")].map(s=>+s.id.slice(3))) });
 
