@@ -1285,7 +1285,7 @@ VIEWS.entry = {
         <div class="f"><label for="fCon">Contact No(s)</label><input id="fCon" inputmode="tel" placeholder="0300-1234567, 0333-…"></div>
         <div class="f"><label for="fDob">Date of birth</label><input id="fDob" placeholder="dd-mm-yyyy" inputmode="numeric"></div>
         <div class="f"><label for="fGen">Gender</label><select id="fGen" required><option value="">—</option><option value="b">Boy</option><option value="g">Girl</option></select></div>
-        <div class="f"><label for="fCat">Student category</label><select id="fCat">${cats().map((c,i)=>`<option value="${h(c)}">${i+1}. ${h(c)}</option>`).join("")}</select></div>
+        <div class="f"><label for="fCat">Student category *</label><select id="fCat"><option value="">— choose —</option>${cats().map((c,i)=>`<option value="${h(c)}">${i+1}. ${h(c)}</option>`).join("")}</select></div>
         <div class="f wide"><label for="fRem">Remarks / Ltr No</label><input id="fRem"></div>
         <button class="btn p" style="min-height:40px">Save ↵</button></div>
         <div class="hint" id="fFound"></div>
@@ -1404,14 +1404,14 @@ async function saveEntry(){
   if(k==="apei_in"){ tx.ext=$("#fExt").value.trim(); }
   try{ await ensureStu(code); }catch(e){}
   if(S.entryStu && norm(S.entryStu.admNo)===norm(tx.admNo)) tx.studentId=S.entryStu.id;
-  const ops=opsNew(); const how=entryOps(ops,tx); if(fp && KIND_D[k]>0 && tx.studentId) formAttach(ops,tx.studentId,code);
+  const ops=opsNew(); let how; try{ how=entryOps(ops,tx); }catch(e){ toast(e.message,true); if(/category/i.test(e.message)) $("#fCat")?.focus(); else if(/Father/.test(e.message)) $("#fFather")?.focus(); return; } if(fp && KIND_D[k]>0 && tx.studentId) formAttach(ops,tx.studentId,code);
   try{ await DB.apply(ops); }catch(e){ toast("Not saved: "+e.message,true); return; }
   S.entryStu=null; if($("#fFound")) $("#fFound").textContent="";
   const tcl=tx.toSec?tx.toCl:tx.cl, tsec=tx.toSec||tx.sec, after=cur(code,tcl,tsec), sc=S.schools[code], so=sc.classes.find(c=>c.cl===tcl)?.secs.find(z=>z.s===tsec);
   const over=(KIND_D[k]>0||k==="sec") && so && after.g+after.b>secCap(sc,so);
-  if(how==="pending"){ toast(`Sent for approval: ${AL(a)} — ${tx.name} (${tx.cl}-${tx.sec}). It changes strength once the DQ Office approves it.`); for(const id of ["fAdm","fName","fFather","fCnic","fCon","fDob","fRem","fExt"]) $("#"+id).value=""; inp.focus(); inp.select(); return; }
+  if(how==="pending"){ toast(`Sent for approval: ${AL(a)} — ${tx.name} (${tx.cl}-${tx.sec}). It changes strength once the DQ Office approves it.`); for(const id of ["fAdm","fName","fFather","fCnic","fCon","fDob","fRem","fExt","fCat"]) if($("#"+id)) $("#"+id).value=""; inp.focus(); inp.select(); return; }
   toast(`Saved: ${AL(a)} — ${tx.name} (${tx.cl}-${tx.sec})`+(tx.tfrId?`. ${tx.toSchool} must accept it in Transfers.`:"")+(over?" ⚠ Section now over capacity.":""), over);
-  for(const id of ["fAdm","fName","fFather","fCnic","fCon","fDob","fRem","fExt"]) $("#"+id).value="";
+  for(const id of ["fAdm","fName","fFather","fCnic","fCon","fDob","fRem","fExt","fCat"]) if($("#"+id)) $("#"+id).value="";
   inp.focus(); inp.select();
 }
 
@@ -4571,16 +4571,16 @@ async function prGate(kind, info){ if(isSA()){ audit(kind==="print"?"Printed / P
     <div class="f" style="margin-top:8px"><label for="prWhy">Why do you need it? *</label><textarea id="prWhy" rows="2" placeholder="e.g. Class list for the parent-teacher meeting on Friday"></textarea></div>
     <div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" id="prSend">Send request</button></div>`);
   $("#prSend").onclick=async()=>{ const why=$("#prWhy").value.trim(); if(!why){ toast("Write why you need it.",true); return; }
-    const id=newId(), d={by:me().uid,byName:me().name||"",role:role(),school:me().school||"",kind,key:k,title:info.title,rows:info.rows,cols:info.cols,sample:info.sample,why,status:"pending",atMs:Date.now(),at:TS};
+    const id=newId(), d={by:me().uid,byName:me().name||"",role:role(),school:me().school||"",kind,key:k,title:info.title,rows:info.rows,cols:info.cols,sample:info.sample,why,status:"pending",atMs:Date.now(),at:TS,...(info.snap?{snap:info.snap}:{})};
     try{ await DB.apply({set:[{col:"printReq",id,data:d}],upd:[],inc:[],noIdx:true},true); }catch(e){ toast("Not sent — "+e.message,true); return; }
     (S.prMine||=[]).push({id,...d}); closeModal(); toast("Request sent. When it is approved, press the same Print / Download button again."); };
   return false; }
-const _wbOrig=writeBook; writeBook=async function(name,sheets,opt){ if(opt?.template) return _wbOrig(name,sheets,opt); if(!(await prGate("xlsx",prInfoAoa(name,sheets)))) return; return _wbOrig(name,sheets,opt); };
+const _wbOrig=writeBook; writeBook=async function(name,sheets,opt){ if(opt?.template) return _wbOrig(name,sheets,opt); const g=await prGate("xlsx",{...prInfoAoa(name,sheets),snap:prSnap(prTabsAoa(sheets))}); if(!g) return; if(g.cut) sheets=prCutAoa(sheets,g.cut); return _wbOrig(name,sheets,opt); };
 function wmText(){ return `CONFIDENTIAL — ${me().name||""} (${ROLES[role()]||role()}${me().school&&me().school!=="ALL"?", "+me().school:""}) — ${fmtDT(Date.now())}`; }
 function wmLayer(){ const t=wmText(), svg=`<svg xmlns='http://www.w3.org/2000/svg' width='520' height='300'><text x='260' y='150' text-anchor='middle' transform='rotate(-30 260 150)' font-family='Arial' font-size='17' font-weight='700' fill='rgba(190,18,60,0.16)'>${t.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</text></svg>`;
   return `<div style="position:fixed;inset:0;z-index:9999;pointer-events:none;background-image:url(&quot;data:image/svg+xml;utf8,${encodeURIComponent(svg)}&quot;);background-repeat:repeat;-webkit-print-color-adjust:exact;print-color-adjust:exact"></div>`; }
-const _phOrig=printHtml; printHtml=async function(html,c){ const g=await prGate("print",prInfoHtml(html)); if(!g) return; if(!isSA()){ if(!(g&&g.noWm)) html=wmLayer()+html; html+=`<div style="margin-top:14px;font-size:9px;color:#555;border-top:1px solid #bbb;padding-top:4px">${h(wmText())}. Not to be shared.</div>`; } return _phOrig(html,c); };
-const _wfOrig=wordFile; wordFile=async function(name,sp){ const info=sp.models?.length?prInfoAoa(name,sp.models.map(t=>[t.title,tableAoa(t)])):prInfoHtml(sp.html||""); info.title=sp.title||info.title||name; if(!(await prGate("doc",info))) return; if(!isSA()) sp={...sp,foot:(sp.foot||"")+`<p style="font-size:8pt;color:#555">CONFIDENTIAL — downloaded by ${h(me().name||"")} on ${h(fmtDT(Date.now()))}. Not to be shared.</p>`}; return _wfOrig(name,sp); };
+const _phOrig=printHtml; printHtml=async function(html,c){ const g=await prGate("print",{...prInfoHtml(html),snap:isSA()?"":prSnap(prTabsHtml(html),html)}); if(!g) return; if(g.cut) html=prCutHtml(html,g.cut); if(!isSA()){ if(!(g&&g.noWm)) html=wmLayer()+html; html+=`<div style="margin-top:14px;font-size:9px;color:#555;border-top:1px solid #bbb;padding-top:4px">${h(wmText())}. Not to be shared.</div>`; } return _phOrig(html,c); };
+const _wfOrig=wordFile; wordFile=async function(name,sp){ const info=sp.models?.length?prInfoAoa(name,sp.models.map(t=>[t.title,tableAoa(t)])):prInfoHtml(sp.html||""); info.title=sp.title||info.title||name; if(!isSA()) info.snap=prSnap(prTabsWord(sp),sp.html||""); const g=await prGate("doc",info); if(!g) return; if(g.cut) sp=prCutWord(sp,g.cut); if(!isSA()) sp={...sp,foot:(sp.foot||"")+`<p style="font-size:8pt;color:#555">CONFIDENTIAL — downloaded by ${h(me().name||"")} on ${h(fmtDT(Date.now()))}. Not to be shared.</p>`}; return _wfOrig(name,sp); };
 
 /* Log → 🖨 Prints & downloads */
 const prDur = r => r.untilMs&&r.decMs ? Math.round((r.untilMs-r.decMs)/6e4) : 0;
@@ -4592,9 +4592,9 @@ function prHtml(){ const dec=prCanDecide(), all=isSA()||role()==="hq", R=(all?S.
   const K={print:"🖨 Print/PDF",xlsx:"📊 Excel",doc:"📝 Word"};
   const deleg=isSA()?`<div class="panel" style="border:2px solid ${prDelegOn()?"#f59e0b":"var(--line)"}"><h3 style="margin-top:0">Delegate approvals to the DQ Office</h3><p class="hint" style="margin-top:0">${prDelegOn()?`<b>Now delegated until ${h(fmtDT(ST().printDelegUntil))}.</b> Every approval the DQ Office gives is recorded with its name.`:"Now only you approve prints and downloads."}</p>
      <div class="pills"><input id="pdH" class="in" type="number" min="0" placeholder="hours" style="width:90px"><input id="pdM" class="in" type="number" min="0" placeholder="minutes" style="width:90px"><button class="btn s p" data-act="prDeleg">Delegate for this long</button><button class="btn s" data-act="prDeleg" data-id="day">Until tonight</button><button class="btn s" data-act="prDeleg" data-id="7">7 days</button>${prDelegOn()?`<button class="btn s r" data-act="prDeleg" data-id="off">Stop now</button>`:""}</div></div>`:"";
-  const pend=all&&P.length?`<div class="panel" style="border:2px solid #f59e0b"><h3 style="margin-top:0">Waiting for approval (${P.length})</h3>${P.map(r=>`<div class="card" style="margin:6px 0"><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><div><b>${h(r.byName)}</b> <span class="mute">${h(ROLES[r.role]||r.role)} ${h(r.school||"")}</span> · ${K[r.kind]||r.kind} · ${h(fmtDT(r.atMs))}<br><b>${h(r.title)}</b> — ${nf(r.rows)} rows<br><span class="mini mute">Columns: ${h((r.cols||[]).join(", ")||"–")}</span><br><span class="mini">Why: <i>${h(r.why||"")}</i></span>${(r.sample||[]).length?`<details><summary class="mini">first rows</summary><pre style="white-space:pre-wrap;font-size:11px;margin:4px 0">${h(r.sample.join("\n"))}</pre></details>`:""}</div>
+  const pend=all&&P.length?`<div class="panel" style="border:2px solid #f59e0b"><h3 style="margin-top:0">Waiting for approval (${P.length})</h3>${P.map(r=>`<div class="card" style="margin:6px 0"><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><div><b>${h(r.byName)}</b> <span class="mute">${h(ROLES[r.role]||r.role)} ${h(r.school||"")}</span> · ${K[r.kind]||r.kind} · ${h(fmtDT(r.atMs))}<br><b>${h(r.title)}</b> — ${nf(r.rows)} rows<br><span class="mini mute">Columns: ${h((r.cols||[]).join(", ")||"–")}</span><br><span class="mini">Why: <i>${h(r.why||"")}</i></span><div style="margin-top:4px"><button class="btn s" data-act="prPrev" data-id="${h(r.id)}">👁 Preview${dec?" &amp; choose what to give":""}</button>${prCutOn(r.cut)?` <span class="tag t-mid">✂ ${h(prCutTxt(r.cut))}</span>`:""}</div></div>
       ${dec?`<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap"><input class="in" type="number" min="0" data-prh="${h(r.id)}" placeholder="hours" style="width:78px"><input class="in" type="number" min="0" data-prm="${h(r.id)}" placeholder="min" value="60" style="width:72px"><label class="ck mini" title="Print without the diagonal CONFIDENTIAL watermark"><input type="checkbox" data-prnw="${h(r.id)}"> no watermark</label><button class="btn s g" data-act="prDec" data-id="${h(r.id)}" data-m="ok">✓ Allow</button><button class="btn s r" data-act="prDec" data-id="${h(r.id)}" data-m="no">✕ Refuse</button></div>`:`<span class="mute mini">Only the Super Admin${role()==="hq"?" (approvals are not delegated to you now)":""} decides.</span>`}</div></div>`).join("")}</div>`:"";
-  const rows=L.map((r,i)=>`<tr><td class="mute">${i+1}</td><td>${h(fmtDT(r.atMs))}</td>${all?`<td><b>${h(r.byName)}</b><br><span class="mute">${h(ROLES[r.role]||r.role)} ${h(r.school||"")}</span></td>`:""}<td>${K[r.kind]||r.kind}</td><td style="white-space:normal"><b>${h(r.title)}</b><br><span class="mini mute">${nf(r.rows)} rows · ${h((r.cols||[]).slice(0,8).join(", "))}${(r.cols||[]).length>8?"…":""}</span><br><span class="mini">Why: ${h(r.why||"")}</span></td><td>${st(r)}</td><td>${r.decByName?`${h(r.decByName)}<br><span class="mini mute">${h(r.decRole==="hq"?"DQ Office (delegated)":"Super Admin")} · ${h(fmtDT(r.decMs))}${prDur(r)?" · "+minTxt(prDur(r)):""}${r.noWm?" · <b>no watermark</b>":""}</span>`:""}</td><td class="n">${(r.uses||[]).length}${(r.uses||[]).length?`<br><span class="mini mute">${(r.uses||[]).map(u=>fmtT(u.atMs)).join(", ")}</span>`:""}</td></tr>`).join("");
+  const rows=L.map((r,i)=>`<tr><td class="mute">${i+1}</td><td>${h(fmtDT(r.atMs))}</td>${all?`<td><b>${h(r.byName)}</b><br><span class="mute">${h(ROLES[r.role]||r.role)} ${h(r.school||"")}</span></td>`:""}<td>${K[r.kind]||r.kind}</td><td style="white-space:normal"><b>${h(r.title)}</b><br><span class="mini mute">${nf(r.rows)} rows · ${h((r.cols||[]).slice(0,8).join(", "))}${(r.cols||[]).length>8?"…":""}</span><br><span class="mini">Why: ${h(r.why||"")}</span></td><td>${st(r)}</td><td>${r.decByName?`${h(r.decByName)}<br><span class="mini mute">${h(r.decRole==="hq"?"DQ Office (delegated)":"Super Admin")} · ${h(fmtDT(r.decMs))}${prDur(r)?" · "+minTxt(prDur(r)):""}${r.noWm?" · <b>no watermark</b>":""}${prCutOn(r.cut)?` · <b>✂ ${h(prCutTxt(r.cut))}</b>`:""}</span>`:""}</td><td class="n">${(r.uses||[]).length}${(r.uses||[]).length?`<br><span class="mini mute">${(r.uses||[]).map(u=>fmtT(u.atMs)).join(", ")}</span>`:""}</td></tr>`).join("");
   let sum=""; if(all){ const M=new Map(); for(const r of L){ const x=M.get(r.by)||{n:r.byName,role:r.role,school:r.school,req:0,ok:0,no:0,wait:0,pr:0,xl:0,wd:0,rows:0}; x.req++; r.status==="approved"?x.ok++:r.status==="rejected"?x.no++:x.wait++; for(const u of r.uses||[]){ r.kind==="print"?x.pr++:r.kind==="xlsx"?x.xl++:x.wd++; x.rows+=u.rows||r.rows||0; } M.set(r.by,x); }
     sum=`<h3>Summary by person (dates above)</h3><table><tr><th>Person</th><th>School</th><th class="n">Requests</th><th class="n">Allowed</th><th class="n">Refused</th><th class="n">Waiting</th><th class="n">Prints</th><th class="n">Excel</th><th class="n">Word</th><th class="n">Rows taken out</th></tr>${[...M.values()].sort((a,b)=>b.req-a.req).map(x=>`<tr><td><b>${h(x.n)}</b> <span class="mute">${h(ROLES[x.role]||x.role)}</span></td><td>${h(x.school)}</td><td class="n">${x.req}</td><td class="n">${x.ok}</td><td class="n">${x.no}</td><td class="n">${x.wait}</td><td class="n">${x.pr}</td><td class="n">${x.xl}</td><td class="n">${x.wd}</td><td class="n">${nf(x.rows)}</td></tr>`).join("")||`<tr><td colspan="10" class="mute">No prints or downloads in these dates.</td></tr>`}</table>`; }
   return `<p class="hint" style="margin-top:0">${all?"Every print and download by every account except the Super Admin needs approval. All requests, decisions (and who gave them) and each actual print are kept here.":"Your requests to print or download. Once allowed, press the same Print / Download button again within the time shown."}</p>${deleg}${pend}${sum}
@@ -5502,6 +5502,71 @@ Object.assign(EXTRA_ACT,{
     const rows=X.R.map((r,k)=>{ const c=Array.from({length:X.days},(_,i)=>{ const d=X.byDay[i+1]; return !d?"":(d.a||[]).includes(r.id)?"A":(d.l||[]).includes(r.id)?"L":"P"; }); return [k+1,r.admNo||"",r.name,...c,c.filter(x=>x==="P").length,c.filter(x=>x==="A").length,c.filter(x=>x==="L").length]; });
     await writeBook(`Attendance_${X.code}_${X.cl}-${X.sec}_${X.ym}.xlsx`,[[`${X.cl}-${X.sec} ${X.ym}`,[head,...rows]]]); },
 });
+
+/* =====================================================================
+   v4.69 — 👁 Preview a print / download request in full, and leave out columns or rows before allowing it.
+   The request keeps a copy of the whole document (snap). The approver's choices (cut: column names + row keys)
+   are applied when the clerk presses the same Print / Download button again — he gets only what was allowed.
+   ===================================================================== */
+const prTxt = v => String(v??"").replace(/\s+/g," ").trim();
+const prRK = cells => cells.map(prTxt).join("|");
+function prHeadIdx(aoa){ const top=aoa.slice(0,6), nn=r=>(Array.isArray(r)?r:[]).filter(x=>prTxt(x)).length, mx=Math.max(0,...top.map(nn)); return mx>2?top.findIndex(r=>nn(r)===mx):-1; }
+/* --- from each kind of output to plain tables {t,h,r} --- */
+function prTabsHtml(html){ const d=document.createElement("div"); d.innerHTML=html; return [...d.querySelectorAll("table")].map(tb=>{ const R=[...tb.rows]; const fd=R.findIndex(r=>r.querySelector("td")); const hr=fd>0?R[fd-1]:(fd<0?R[R.length-1]:null);
+    return {t:prTxt((tb.querySelector("caption")||tb.previousElementSibling)?.textContent||"").slice(0,120),h:hr?[...hr.cells].map(c=>prTxt(c.textContent)):[],r:R.filter(r=>r.querySelector("td")).map(r=>[...r.cells].map(c=>prTxt(c.textContent)))}; }).filter(t=>t.r.length||t.h.length); }
+function prTabsAoa(sheets){ return sheets.map(([n,aoa])=>{ aoa=aoa||[]; const hi=prHeadIdx(aoa); return {t:String(n||""),h:hi>=0?aoa[hi].map(prTxt):[],r:aoa.slice(hi+1).map(r=>(r||[]).map(prTxt))}; }); }
+function prTabsWord(sp){ return sp.models?.length ? prTabsAoa(sp.models.map(t=>[t.title,tableAoa(t)])) : prTabsHtml(sp.html||""); }
+function prSnap(tabs, html){ let o={tabs}; if(html) o.html=html; let s=JSON.stringify(o);
+  if(s.length>850000&&o.html){ delete o.html; s=JSON.stringify(o); }
+  if(s.length>850000){ const tot=tabs.reduce((a,t)=>a+t.r.length,0), keep=Math.max(50,Math.floor(tot*850000/s.length)); let left=keep; o={tabs:tabs.map(t=>{ const r=t.r.slice(0,Math.max(0,left)); left-=r.length; return {...t,r}; }),trunc:tot}; s=JSON.stringify(o); }
+  return s; }
+/* --- leave out the chosen columns / rows --- */
+const prCutOn = c => c && ((c.c||[]).length || (c.r||[]).length);
+function prCutHtml(html, cut){ if(!prCutOn(cut)) return html; const C=new Set(cut.c||[]), RK=new Set(cut.r||[]); const d=document.createElement("div"); d.innerHTML=html;
+  for(const tb of d.querySelectorAll("table")){ const R=[...tb.rows]; const fd=R.findIndex(r=>r.querySelector("td")); const hr=fd>0?R[fd-1]:null;
+    const rm=new Set(); if(hr){ let p=0; for(const c of hr.cells){ const sp=c.colSpan||1; if(C.has(prTxt(c.textContent))) for(let k=0;k<sp;k++) rm.add(p+k); p+=sp; } }
+    for(const r of R){ if(r.querySelector("td")&&RK.has(prRK([...r.cells].map(c=>c.textContent)))){ r.remove(); continue; }
+      if(!rm.size) continue; let p=0; for(const c of [...r.cells]){ const sp=c.colSpan||1; let n=0; for(let k=0;k<sp;k++) if(rm.has(p+k)) n++; p+=sp; if(n===sp) c.remove(); else if(n) c.colSpan=sp-n; } } }
+  return d.innerHTML; }
+function prCutAoa(sheets, cut){ if(!prCutOn(cut)) return sheets; const C=new Set(cut.c||[]), RK=new Set(cut.r||[]);
+  return sheets.map(([n,aoa])=>{ aoa=aoa||[]; const hi=prHeadIdx(aoa); if(hi<0) return [n,aoa]; const rm=new Set(aoa[hi].map((x,i)=>C.has(prTxt(x))?i:-1).filter(i=>i>=0));
+    const out=aoa.filter((r,i)=>i<=hi||!RK.has(prRK(r||[]))).map(r=>Array.isArray(r)&&r.length>1?r.filter((x,i)=>!rm.has(i)):r); return [n,out]; }); }
+function prCutWord(sp, cut){ if(!prCutOn(cut)) return sp; if(!sp.models?.length) return {...sp,html:prCutHtml(sp.html||"",cut)}; const C=new Set(cut.c||[]), RK=new Set(cut.r||[]);
+  return {...sp,models:sp.models.map(t=>{ const aoa=tableAoa(t); const rm=new Set((t.head||[]).map((x,i)=>C.has(prTxt(x))?i:-1).filter(i=>i>=0));
+    const rows=t.rows.filter((r,i)=>!RK.has(prRK(aoa[aoa.length-t.rows.length+i]||[]))).map(r=>rm.size?{...r,c:r.c.filter((x,i)=>!rm.has(i))}:r);
+    let groups=t.groups; if(groups&&rm.size){ let p=0; groups=groups.map(([l,n])=>{ let k=0; for(let j=0;j<n;j++) if(rm.has(p+j)) k++; p+=n; return [l,n-k]; }).filter(g=>g[1]>0); }
+    return {...t,head:rm.size?(t.head||[]).filter((x,i)=>!rm.has(i)):t.head,rows,groups}; })}; }
+const prCutTxt = c => prCutOn(c) ? [(c.c||[]).length?`${c.c.length} column${c.c.length>1?"s":""}`:"",(c.r||[]).length?`${c.r.length} row${c.r.length>1?"s":""}`:""].filter(Boolean).join(" and ")+" left out" : "";
+
+/* --- the preview window: tick / untick columns and rows --- */
+let PRV=null;
+function prPrevOpen(id){ const r=(S.prAll||[]).find(x=>x.id===id); if(!r) return;
+  let snap=null; try{ snap=r.snap?JSON.parse(r.snap):null; }catch(e){}
+  if(!snap){ modal(`<h3>👁 ${h(r.title)}</h3><p>This request was sent before the full preview existed, so only its first rows were kept:</p><pre style="white-space:pre-wrap;font-size:11px">${h((r.sample||[]).join("\n"))}</pre><p class="hint">Refuse it and ask ${h(r.byName)} to press Print / Download again — the new request will carry the whole document.</p><div class="row"><button class="btn" data-act="closeModal">Close</button></div>`); return; }
+  PRV={id,snap,c:new Set(r.cut?.c||[]),r:new Set(r.cut?.r||[]),view:"tick"}; prPrevPaint(); }
+function prPrevPaint(){ const keep=[...document.querySelectorAll("#modalRoot .scroll")].map(x=>x.scrollTop), dlg=document.querySelector("#modalRoot [role=dialog]"), dTop=dlg?.scrollTop||0, mTop=document.querySelector("#modalRoot .modal")?.scrollTop||0; prPrevPaint0(); const back=()=>{ document.querySelectorAll("#modalRoot .scroll").forEach((x,i)=>{ if(keep[i]) x.scrollTop=keep[i]; }); const d2=document.querySelector("#modalRoot [role=dialog]"); if(d2) d2.scrollTop=dTop; const m2=document.querySelector("#modalRoot .modal"); if(m2) m2.scrollTop=mTop; }; back(); setTimeout(back,40); }
+function prPrevPaint0(){ const P=PRV, r=(S.prAll||[]).find(x=>x.id===P.id); if(!r) return; const T=P.snap.tabs||[], dec=prCanDecide();
+  const allC=[...new Set(T.flatMap(t=>t.h).filter(Boolean))], nR=T.reduce((a,t)=>a+t.r.length,0), nRo=T.reduce((a,t)=>a+t.r.filter(x=>P.r.has(prRK(x))).length,0);
+  const body = P.view==="page" && P.snap.html ? `<iframe id="prvFrame" style="width:100%;height:62vh;border:1px solid var(--line);border-radius:8px;background:#fff"></iframe>` :
+   T.map((t,ti)=>`${t.t?`<p style="margin:10px 0 4px"><b>${h(t.t)}</b> <span class="mute mini">${nf(t.r.length)} rows</span></p>`:""}<div class="scroll" style="max-height:52vh"><table class="prv"><tr>${dec?`<th style="width:26px"><input type="checkbox" title="All rows of this table" data-prvall="${ti}" ${t.r.every(x=>!P.r.has(prRK(x)))?"checked":""}></th>`:""}${t.h.map(c=>`<th style="${P.c.has(c)?"opacity:.45;text-decoration:line-through":""}">${dec&&c?`<label class="ck" style="white-space:nowrap"><input type="checkbox" data-prvc="${h(c)}" ${P.c.has(c)?"":"checked"}> ${h(c)}</label>`:h(c)}</th>`).join("")}</tr>
+     ${t.r.map(x=>{ const k=prRK(x), off=P.r.has(k); return `<tr style="${off?"opacity:.4;text-decoration:line-through;background:#fef2f2":""}">${dec?`<td><input type="checkbox" data-prvr="${h(k)}" ${off?"":"checked"}></td>`:""}${x.map((v,i)=>`<td style="${P.c.has(t.h[i])?"opacity:.35;text-decoration:line-through":""}">${h(v)}</td>`).join("")}</tr>`; }).join("")}</table></div>`).join("");
+  modal(`<h3 style="margin-bottom:2px">👁 ${h(r.title)}</h3><p class="mini mute" style="margin:0 0 6px">${h(r.byName)} · ${h(ROLES[r.role]||r.role)} ${h(r.school||"")} · ${{print:"🖨 Print/PDF",xlsx:"📊 Excel",doc:"📝 Word"}[r.kind]||r.kind} · ${h(fmtDT(r.atMs))} · Why: <i>${h(r.why||"")}</i></p>
+    ${P.snap.trunc?`<div class="note">The document is very large (${nf(P.snap.trunc)} rows); the preview shows the first ${nf(nR)}. Columns you untick still apply to all of it.</div>`:""}
+    <div class="pills" style="gap:6px;margin:4px 0">${P.snap.html?`<button class="pill ${P.view!=="page"?"on":""}" data-act="prvView" data-id="tick">☑ Choose columns &amp; rows</button><button class="pill ${P.view==="page"?"on":""}" data-act="prvView" data-id="page">📄 See the page as it will print</button>`:""}
+      <span class="mini" style="margin-left:auto"><b>${nf(allC.length-P.c.size)}</b> of ${nf(allC.length)} columns · <b>${nf(nR-nRo)}</b> of ${nf(nR)} rows will be given</span></div>
+    ${dec?`<p class="hint" style="margin:2px 0 6px">Untick a column heading or a row to leave it out of what ${h(r.byName)} gets. Nothing changes in the data — only this print / download.</p>`:""}
+    ${body}
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${dec?`<button class="btn" data-act="prvReset">↺ Give everything</button><button class="btn p" data-act="prvSave">Save these choices</button>`:""}<button class="btn" data-act="closeModal">Close</button></div>`,"wide");
+  if(P.view==="page"){ const f=$("#prvFrame"); if(f) f.srcdoc=`<html><head><meta charset="utf-8">${[...document.querySelectorAll("style")].map(x=>x.outerHTML).join("")}<style>body{background:#fff;margin:12px}#printView{display:block!important}</style></head><body><div id="printView">${prCutHtml(P.snap.html,{c:[...P.c],r:[...P.r]})}</div></body></html>`; } }
+document.addEventListener("change",e=>{ if(!PRV||!e.target.closest?.("#modalRoot")) return; const x=e.target;
+  if(x.dataset.prvc!==undefined){ x.checked?PRV.c.delete(x.dataset.prvc):PRV.c.add(x.dataset.prvc); prPrevPaint(); }
+  else if(x.dataset.prvr!==undefined){ x.checked?PRV.r.delete(x.dataset.prvr):PRV.r.add(x.dataset.prvr); prPrevPaint(); }
+  else if(x.dataset.prvall!==undefined){ const t=PRV.snap.tabs[+x.dataset.prvall]; for(const row of t.r){ const k=prRK(row); x.checked?PRV.r.delete(k):PRV.r.add(k); } prPrevPaint(); } });
+async function prPrevSave(){ const P=PRV, r=(S.prAll||[]).find(x=>x.id===P.id); if(!r||!prCanDecide()) return; const cut={c:[...P.c],r:[...P.r]};
+  try{ await DB.apply({set:[],upd:[{col:"printReq",id:P.id,data:{cut,cutBy:me().name||"",cutMs:Date.now()}}],inc:[],noIdx:true,noUndo:true}); }catch(e){ toast("Not saved — "+e.message,true); return; }
+  r.cut=cut; audit("Print/download — parts left out",`${r.byName} (${r.school}): ${r.title} — ${prCutTxt(cut)||"everything given"}`); closeModal(); PRV=null; toast(prCutOn(cut)?`Saved: ${prCutTxt(cut)}. Now press ✓ Allow.`:"Saved: everything will be given."); fillRegion("lgRows",true); try{ inboxPaint?.(); }catch(e){} }
+Object.assign(EXTRA_ACT,{ prPrev: el => prPrevOpen(el.dataset.id), prvView: el => { PRV.view=el.dataset.id; prPrevPaint(); }, prvReset: () => { PRV.c.clear(); PRV.r.clear(); prPrevPaint(); }, prvSave: () => prPrevSave() });
+{ const o=prGate; prGate=async function(kind,info){ const g=await o(kind,info); if(g&&g!==true&&prCutOn(g.cut)) setTimeout(()=>toast(`Approved with some parts left out by ${g.cutBy||g.decByName||"the approver"}: ${prCutTxt(g.cut)}.`),400); return g; }; }
 
 /* =====================================================================
    v4.43 — 📨 Messages · 👥 bulk accounts · first sign-in · 🎫 offers by section · ⚡ Go to anything · ⚙ lists & rules
@@ -6983,6 +7048,58 @@ async function ghostSweep(codes, force){ if(!(canDecide()||isSA())) return 0; co
     const c=Object.keys(S.idx||{}).find(k=>S.idx[k]?.[id]); if(!c) return;
     S.sp.err=`This student record no longer exists — it was deleted earlier. Only a leftover of it was still in the lists (search, “not categorised”, etc.)${canDecide()||isSA()?"; it is being removed now.":". Ask the Super Admin to clear it (Setup → Backup & data → Rebuild search index)."}`; fillRegion("spBody",true);
     if(canDecide()||isSA()) ghostSweep([c],true); }; }
+
+/* ---------- v4.70: entries without a category — list + fix in one go; and no entry can be saved without the basic details ---------- */
+const ENTRY_REQ_DEF={cat:true,father:true,dob:false,cnic:false,contact:false};
+const ENTRY_REQ_L={cat:["Student category","every entry"],father:["Father's name","admissions"],dob:["Date of birth","admissions"],cnic:["Father CNIC","admissions"],contact:["Contact number","admissions"]};
+const entryReq = () => ({...ENTRY_REQ_DEF,...(ST().entryReq||{})});
+const goodCat = c => !!c && cats().includes(c);
+function entryMiss(tx){ const k=actDef(tx.action).kind, d=KIND_D[k]||0, R=entryReq(), M=[]; if(!d) return M;
+  if(!goodCat(tx.cat)){ const st=tx.studentId?(stuOf(tx.school)||[]).find(r=>r.id===tx.studentId):findStuByAdm(tx.school,tx.admNo); if(st&&goodCat(st.cat)) tx.cat=st.cat; }
+  if(!String(tx.name||"").trim()) M.push(["name","Student name"]);
+  if(R.cat&&!goodCat(tx.cat)) M.push(["cat","Student category"]);
+  if(d>0){ if(R.father&&!String(tx.father||"").trim()) M.push(["father","Father's name"]); if(R.dob&&!tx.dob) M.push(["dob","Date of birth"]); if(R.cnic&&!tx.stuExtra?.fatherCnic) M.push(["cnic","Father CNIC"]); if(R.contact&&!tx.stuExtra?.contact) M.push(["contact","Contact number"]); }
+  return M; }
+{ const o=entryOps; entryOps=function(ops,tx){ const M=entryMiss(tx); if(M.length) throw new Error(`${tx.name||"This entry"}: ${M.map(x=>x[1]).join(", ")} ${M.length>1?"are":"is"} required.`); return o(ops,tx); }; }
+{ const o=impEntries; impEntries=async function(file){ await o(file); const I=S.imp; if(!I||I.kind!=="entries") return;
+    for(const r of I.rows||[]){ if(!r.tx||r.errs.some(e=>e.c==="cat")) continue; for(const [c,l] of entryMiss(r.tx)) if(!r.errs.some(e=>e.c===c)) r.errs.push({c,m:`${l} is required${c==="cat"?" — use its number 1–"+cats().length:""}`}); }
+    try{ fillRegion(I.region,true); }catch(e){} }; }
+setTimeout(()=>{ const o=FORMS.admit; FORMS.admit=async f=>{ if(!goodCat($("#adCat").value)) throw new Error("Choose the student's category."); if(!String($("#adAdm").value||"").trim()) throw new Error("Adm / Reg No is required."); return o(f); }; },0);
+document.addEventListener("click",e=>{ if(!e.target.closest?.("[data-act=admitDlg]")) return; setTimeout(()=>{ const s=$("#adCat"); if(!s||s.dataset.req) return; s.dataset.req="1"; const w=S.waiting.find(x=>x.id===e.target.closest("[data-act=admitDlg]").dataset.id);
+  s.insertAdjacentHTML("afterbegin",`<option value="">— choose —</option>`); s.value=goodCat(w?.cat)?w.cat:""; const l=document.querySelector("label[for=adCat]"); if(l) l.textContent="Student category *"; },60); });
+
+/* the list (Super Admin / DQ Office) */
+async function ncTxLoad(force){ if(S.ncTxBusy) return; if(!force&&S.ncTx&&Date.now()-S.ncTx.at<5*60e3) return; S.ncTxBusy=true;
+  try{ const rows=await DB.fetchTx(baseStartMs(),Date.now()+6e4); S.ncTx={at:Date.now(),rows:rows.filter(t=>t.status==="ok"&&!bankMode(t.school)&&t.atMs>=schBase(t.school)&&actDef(t.action).kind!=="sec"&&effects(t).length&&!goodCat(t.cat))}; }
+  catch(e){ S.ncTx={at:Date.now(),rows:[],err:e.message}; } finally{ S.ncTxBusy=false; } refresh(); }
+function ncTxHtml(codes){ if(!canDecide()) return ""; if(!S.ncTx){ ncTxLoad(); return `<div class="note">Looking through the Log for entries without a category…</div>`; }
+  if(S.ncTx.err) return `<div class="note">Could not read the Log: ${h(S.ncTx.err)}</div>`;
+  const R=S.ncTx.rows.filter(t=>codes.includes(t.school)).sort((a,b)=>a.school.localeCompare(b.school)||String(a.cl).localeCompare(String(b.cl))||a.atMs-b.atMs); if(!R.length) return "";
+  const sug=t=>{ const st=t.studentId?(stuOf(t.school)||[]).find(r=>r.id===t.studentId):findStuByAdm(t.school,t.admNo); return goodCat(st?.cat)?st.cat:catSuggest(t.cat); };
+  const opts=sel=>`<option value="">— choose —</option>${cats().map((c,i)=>`<option value="${h(c)}" ${c===sel?"selected":""}>${i+1}. ${h(c)}</option>`).join("")}`;
+  return `<div class="panel" style="border:2px solid #f59e0b;margin-top:10px"><h3 style="margin:0 0 4px">🏷 ${nf(R.length)} entr${R.length>1?"ies were":"y was"} saved without a category — fix them here</h3>
+   <p class="hint" style="margin-top:0">Choose the category for each (filled in where the student's record already has one), then press <b>Apply</b>. The entry, the class's category figures and the student's record are corrected together; each change is kept in the Log.</p>
+   <div class="pills" style="gap:6px;margin-bottom:6px"><span class="mini">Set all the empty ones to</span><select class="in" id="ncAll" style="min-width:220px">${opts("")}</select><button class="btn s" data-act="ncTxAll">Fill</button></div>
+   <div class="scroll" style="max-height:50vh"><table><tr><th>Date</th><th>School</th><th>Class – Sec</th><th>Entry</th><th>Name</th><th>Father</th><th>Adm No</th><th>As written</th><th>Set to</th></tr>
+   ${R.map(t=>`<tr><td>${h(fmtD(t.effMs||t.atMs))}</td><td>${h(t.school)}</td><td>${h(t.cl)}-${h(t.sec)}</td><td>${h(AL(t.action))}</td><td><b>${h(t.name||"")}</b></td><td>${h(t.father||"")}</td><td>${h(t.admNo||"")}</td><td class="neg">${h(t.cat||"(blank)")}</td><td><select class="in" data-nctx="${h(t.id)}" style="min-width:220px">${opts(sug(t))}</select></td></tr>`).join("")}</table></div>
+   <div class="row" style="justify-content:flex-start;margin-top:6px"><button class="btn p" data-act="ncTxApply">✓ Apply the chosen categories</button><button class="btn s" data-act="ncTxReload">⟳ Look again</button></div></div>`; }
+{ const o=nocatHtml; nocatHtml=function(codes){ const x=o(codes); const y=ncTxHtml(codes); if(!y) return x; const i=x.indexOf("</table>"); return i>0 ? x.slice(0,i+8)+y+x.slice(i+8) : y+x; }; }
+async function ncTxApply(){ const sel=[...document.querySelectorAll("[data-nctx]")].filter(s=>goodCat(s.value)); if(!sel.length) return toast("Choose a category first.",true);
+  ask(`Set the category of ${sel.length} entr${sel.length>1?"ies":"y"}?`,"The entries, the category figures of their classes and the students' records are corrected.","Apply",async()=>{
+    const ops=opsNew(); ops.noUndo=true; let n=0;
+    for(const s of sel){ const t=S.ncTx.rows.find(x=>x.id===s.dataset.nctx); if(!t) continue; const to=s.value; n++;
+      ops.upd.push({col:"transactions",id:t.id,data:{cat:to,catWas:t.cat||"",catFixBy:me().name||"",catFixMs:Date.now()}});
+      for(const [sc,cl,,k] of effects(t)){ if(bankMode(sc)||t.atMs<schBase(sc)) continue; if(t.cat) ops.inc.push({school:sc,key:cl+"|"+t.cat,n:-k,f:"c"}); ops.inc.push({school:sc,key:cl+"|"+to,n:k,f:"c"}); }
+      const st=t.studentId?(stuOf(t.school)||[]).find(r=>r.id===t.studentId):findStuByAdm(t.school,t.admNo); if(st&&!goodCat(st.cat)) ops.upd.push({col:"students",id:st.id,data:{cat:to}}); }
+    try{ await DB.apply(ops); }catch(e){ toast("Nothing changed — "+e.message,true); return; }
+    audit("Categories given to entries",`${n} entr${n>1?"ies":"y"}: `+sel.slice(0,20).map(s=>{ const t=S.ncTx.rows.find(x=>x.id===s.dataset.nctx); return `${t?.school} ${t?.name} → ${s.value}`; }).join("; "));
+    S.ncTx.rows=S.ncTx.rows.filter(t=>!sel.some(s=>s.dataset.nctx===t.id)); toast(`${n} entr${n>1?"ies":"y"} corrected.`); refresh(); }); }
+Object.assign(EXTRA_ACT,{ ncTxApply:()=>ncTxApply(), ncTxReload:()=>{ S.ncTx=null; ncTxLoad(true); }, ncTxAll:()=>{ const v=$("#ncAll").value; if(!v) return toast("Choose the category.",true); let k=0; for(const s of document.querySelectorAll("[data-nctx]")) if(!s.value){ s.value=v; k++; } toast(k?`${k} filled — check them, then press Apply.`:"None were empty."); } });
+
+/* Setup → Actions & statuses: what every entry must have */
+{ const o=SETUP.actions; SETUP.actions=function(){ const R=entryReq(); return `<div class="panel"><h2>Required on every entry</h2><p class="hint">An entry (Entry form, Excel import, admission from the waiting list) cannot be saved until these are filled. Name, Class – Section, gender and Adm / Reg No are always required.</p>
+   <div class="pills" style="gap:10px">${Object.entries(ENTRY_REQ_L).map(([k,[l,w]])=>`<label class="ck"><input type="checkbox" data-chg="entryReq" data-k="${k}" ${R[k]?"checked":""} ${isSA()?"":"disabled"}> ${h(l)} <span class="mute mini">(${w})</span></label>`).join("")}</div></div>`+o.apply(this,arguments); }; }
+Object.assign(EXTRA_CHG,{ entryReq: el => { if(!isSA()) return; saveSettings({entryReq:{...entryReq(),[el.dataset.k]:el.checked}},`${ENTRY_REQ_L[el.dataset.k][0]}: ${el.checked?"required":"not required"}.`); } });
 
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
