@@ -6427,6 +6427,21 @@ Object.assign(EXTRA_ACT,{
 Object.assign(EXTRA_FORMS,{ gJoin: () => gJoinGo(), gSave: f => gSave(f) });
 if(DEMO) window.__T={S,me,DB};   // demo only: lets the automatic tests look inside
 
+/* v4.68 — before any QR is shared, check on the live project that a guest can actually sign in (Anonymous sign-in on).
+   Uses a separate, throw-away Firebase instance so the Super Admin stays signed in; the test guest is deleted at once. */
+const G_CHK={st:DEMO?"ok":"", msg:""};
+async function gAnonCheck(force){ if(DEMO) return true; if(!force&&(G_CHK.st==="ok"||G_CHK.st==="run")) return G_CHK.st==="ok"; G_CHK.st="run";
+  try{ const m=Fire.m, app=m.getApps().find(a=>a.name==="gCheck")||m.initializeApp(FIREBASE_CONFIG,"gCheck"), a=m.getAuth(app);
+    const c=await m.signInAnonymously(a); try{ await m.deleteUser(c.user); }catch(e){ try{ await m.signOut(a); }catch(_){} } G_CHK.st="ok"; G_CHK.msg=""; }
+  catch(e){ const code=e.code||e.message; G_CHK.st=/admin-restricted|operation-not-allowed/.test(code)?"off":"err"; G_CHK.msg=code; }
+  if(S.view==="guests") fillRegion("gBody",true); return G_CHK.st==="ok"; }
+const gChkHtml = () => DEMO||G_CHK.st==="ok" ? "" : G_CHK.st==="run"||!G_CHK.st ? `<div class="note">Checking that guests can sign in…</div>` :
+  `<div class="note" style="border-color:#b91c1c;background:#fef2f2"><b style="color:#b91c1c">⚠ Guests cannot get in yet — QR codes will not work.</b> ${G_CHK.st==="off"?`Anonymous sign-in is switched off in Firebase. Switch it on once:<ol style="margin:6px 0 4px 18px"><li>Open <a href="https://console.firebase.google.com/project/${h(FIREBASE_CONFIG?.projectId||"")}/authentication/providers" target="_blank" rel="noopener">Firebase → Authentication → Sign-in method</a></li><li><b>Add new provider</b> → <b>Anonymous</b> → switch <b>Enable</b> on → <b>Save</b></li><li>Come back and press <b>Check again</b>. QR codes already shared start working at once — no new QR is needed.</li></ol>`:`The test sign-in failed (${h(G_CHK.msg)}).`} <button class="btn s p" data-act="gChk">Check again</button></div>`;
+{ const o=VIEWS.guests.regions.gBody; VIEWS.guests.regions.gBody=function(){ if(!G_CHK.st) setTimeout(()=>gAnonCheck(),30); return gChkHtml()+o.apply(this,arguments); }; }
+{ const o=gQRDlg; gQRDlg=function(id){ o(id); if(DEMO||G_CHK.st==="ok") return; const box=document.querySelector("#modalRoot h3"); if(box) box.insertAdjacentHTML("afterend",`<div id="gQRwarn">${gChkHtml()}</div>`);
+    gAnonCheck().then(ok=>{ const w=document.getElementById("gQRwarn"); if(w) w.innerHTML=ok?"":gChkHtml(); }); }; }
+Object.assign(EXTRA_ACT,{ gChk: async () => { G_CHK.st="run"; fillRegion("gBody",true); const ok=await gAnonCheck(true); toast(ok?"Guests can sign in — QR codes will work.":"Still switched off — see the steps.",!ok); } });
+
 /* =====================================================================
    v4.51 — 👤 Other staff accounts (Sports Teacher, CCA Coordinator, Librarian…)
    Role "staff": one school, no class. What each can see is set per post by the Super Admin:
