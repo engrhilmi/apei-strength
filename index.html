@@ -5655,12 +5655,12 @@ setTimeout(function fbRemind(){ try{ if(!DEMO&&S.user&&isSA()&&!sessionStorage.g
    v4.74 — 🏠 Portals home (after sign-in, every portal you may open) · 🔌 SA switches each portal off / on
    ===================================================================== */
 PORTALS.push(
-  {k:"hr", name:"HR & Talent", icon:"🧑‍💼", url:"staff/#hr", show:()=>isSA()||role()==="hq"||role()==="principal"||role()==="clerk"||["rd","da","coord"].includes(me().hrRole)},
+  {k:"hr", name:"HR & Talent", icon:"🧑‍💼", url:"hr/", show:()=>isSA()||role()==="hq"||role()==="principal"||role()==="clerk"||["rd","da","coord"].includes(me().hrRole)},
   {k:"apply", name:"Online applications page", icon:"🌐", url:"apply/", show:()=>isSA()});
 const PT = [
   {k:"strength", name:"Strength Portal", icon:"🏫", desc:"Strength, students, admissions, attendance, fees, reports", go:"dash", show:()=>true},
   {k:"staff", name:"Staff Portal", icon:"👥", desc:"Teaching, admin & ancillary staff, sanctioned posts, leave", url:"staff/", show:()=>PORTALS[0].show()},
-  {k:"hr", name:"HR & Talent", icon:"🧑‍💼", desc:"CV bank, vacancies, interviews, assessments, cases, ACRs", url:"staff/#hr", show:()=>PORTALS.find(p=>p.k==="hr").show()},
+  {k:"hr", name:"HR & Talent", icon:"🧑‍💼", desc:"CV bank, vacancies, interviews, assessments, cases, ACRs", url:"hr/", show:()=>PORTALS.find(p=>p.k==="hr").show()},
   {k:"apply", name:"Online applications", icon:"🌐", desc:"The public page where applicants send their CVs", url:"apply/", show:()=>isSA()} ];
 const portalOff = k => !!(ST().portals?.[k]?.off);
 const LAUNCH_DEF = ["superadmin","hq","viewer","principal"];
@@ -7073,7 +7073,7 @@ Object.assign(EXTRA_CHG,{ revTickSch: el => { if(el.value) revTick(t=>t.school==
    ===================================================================== */
 const inboxOn = () => canDecide();
 const prN = () => prCanDecide() ? (S.prAll||[]).filter(r=>r.status==="pending").length : 0;
-const INBOX = () => [["ent","📝 Entries",reviewCount()],["stu","🎓 Student records",apprPending().length],["dc","🧸 Day care",dcPending().length],...(prCanDecide()?[["pr","🖨 Prints & downloads",prN()]]:[]),...((isSA()||role()==="hq")&&typeof lgPending==="function"?[["lg","👤 Logins",lgPending().length]]:[])];
+const INBOX = () => [["ent","📝 Entries",reviewCount()],["stu","🎓 Student records",apprPending().length],["dc","🧸 Day care",dcPending().length],...(prCanDecide()?[["pr","🖨 Prints & downloads",prN()]]:[]),...((isSA()||role()==="hq")&&typeof lgPending==="function"?[["lg","👤 Logins",lgPending().length]]:[]),...(typeof INBOX_X==="function"?INBOX_X():[])];
 const inboxTotal = () => INBOX().reduce((a,x)=>a+x[2],0);
 const inboxTab = () => { const T=INBOX(), p=S.params.at; return T.some(x=>x[0]===p) ? p : (T.find(x=>x[2])||T[0])[0]; };
 const inboxTabsHtml = at => `<div class="subtabs" id="inboxTabs">${INBOX().map(([k,l,n])=>`<button class="pill ${at===k?"on":""}" data-act="setP" data-p="at=${k}">${l}${n?` <span class="badge" style="background:#b91c1c">${nf(n)}</span>`:""}</button>`).join("")}<span class="mini mute" style="margin-left:auto">Everything waiting for your decision, in one place. Decided items stay in the Log.</span></div>`;
@@ -7311,6 +7311,510 @@ Object.assign(EXTRA_CHG,{ ssUp: async el => { const f=el.files?.[0]; el.value=""
 Object.assign(EXTRA_ACT,{ jobCard: () => window.open("guides/job-cards.pdf","_blank") });
 /* PT list on the portals page: the School Portal (being prepared) */
 PT.push({k:"school", name:"School Portal (in preparation)", icon:"🏫", desc:"Send your present exam, fee and timetable rules", go:"ssetup", show:()=>isSA()||["hq","principal","clerk"].includes(role())});
+
+/* =====================================================================
+   v5.0 — COMMON TO EVERY APEIs PORTAL (Strength, Staff, HR & Talent)
+   Each portal defines PX = {portal, root, rerender(), saveSt(patch), nags(), tour:[...]} before this file.
+   · 🏠 Portals menu (same everywhere, only what the user may open)  · 💾 unsaved-changes guard + floating Save bar
+   · ✨ What's new since your last visit (blinking)  · 🧭 guided tour (Next / Back / Skip)  · 🪪 My job card (print recorded)
+   · ⚠ due actions: blinking pill + centre action box until done  · 🔔 every request that needs approval also lands in Messages
+   ===================================================================== */
+const PV = "5.0";
+(()=>{ const st=document.createElement("style"); st.textContent=`
+.pxm{position:relative;display:inline-block}.pxml{position:absolute;right:0;top:calc(100% + 6px);background:#fff;color:#0f1b33;min-width:270px;border-radius:12px;box-shadow:0 16px 40px rgba(10,26,54,.28);z-index:300;padding:6px;border-top:3px solid #c9a227;text-align:left}
+.pxml a,.pxml button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:9px 12px;border:0;background:none;color:#0f1b33!important;text-decoration:none;font:600 14px/1.3 inherit;border-radius:8px;cursor:pointer;box-shadow:none;min-height:0}
+.pxml a:hover,.pxml button:hover{background:#f2f4f8}.pxml a.on{background:#0a1a36;color:#fff!important}.pxml hr{border:0;border-top:1px solid #e3e7ef;margin:5px 4px}.pxml .pxsec{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#5b6782;padding:6px 12px 2px;font-weight:800}
+.pxpill{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:4px 11px;font-weight:800;font-size:13px;cursor:pointer;border:0;color:#0a1a36;background:#ffd76a;box-shadow:0 0 0 2px rgba(255,215,106,.35)}
+.pxpill.due{background:#ffdddd;color:#9b1020}.pxblink{animation:pxbl 1.1s ease-in-out infinite}@keyframes pxbl{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(1.04)}}
+@media (prefers-reduced-motion:reduce){.pxblink{animation:none}}
+#pxBar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:250;background:#0a1a36;color:#fff;border-radius:12px;padding:9px 12px 9px 16px;display:flex;gap:10px;align-items:center;box-shadow:0 12px 32px rgba(0,0,0,.35);border:2px solid #c9a227;font-weight:600;max-width:calc(100vw - 24px)}
+#pxBar .btn{min-height:32px;padding:4px 12px}#pxBar .btn.p{background:#c9a227;border-color:#c9a227;color:#0a1a36}#pxBar .btn:not(.p){background:transparent;color:#fff;border-color:rgba(255,255,255,.35)}
+#pxTourHi{position:fixed;z-index:420;border:3px solid #e8b931;border-radius:10px;box-shadow:0 0 0 9999px rgba(7,18,42,.62);pointer-events:none;transition:all .25s ease}
+#pxTourCard{position:fixed;z-index:421;background:#fff;color:#0f1b33;border-radius:12px;border-top:4px solid #c9a227;box-shadow:0 18px 48px rgba(0,0,0,.4);padding:14px 16px;width:min(380px,calc(100vw - 24px))}
+#pxTourCard h4{margin:0 0 6px;font-size:16px}#pxTourCard p{margin:0 0 10px;font-size:14px;line-height:1.45}#pxTourCard .pxtr{display:flex;gap:6px;justify-content:space-between;align-items:center}
+.pxjc h3{margin:14px 0 4px;color:#0a1a36}.pxjc ul{margin:4px 0 8px 18px;padding:0}.pxjc li{margin:3px 0}
+.pxnew li{margin:6px 0}.pxnew .tag{margin-right:6px}
+.pxtop,.pxbot{position:fixed;right:18px;z-index:60;width:46px;height:46px;border-radius:50%;border:0;color:#fff;font-size:22px;cursor:pointer;box-shadow:0 6px 16px rgba(0,0,0,.28);opacity:0;transform:translateY(16px) scale(.8);pointer-events:none;transition:opacity .2s,transform .2s}
+.pxtop{bottom:22px;background:#0a1a36}.pxbot{bottom:78px;background:#12284f}.pxtop.show,.pxbot.show{opacity:.92;transform:none;pointer-events:auto}.pxtop:not(.show)+.pxbot{bottom:22px}
+@media print{.pxm,.pxpill,#pxBar,#pxTourHi,#pxTourCard,.pxtop,.pxbot{display:none!important}}`; document.head.appendChild(st); })();
+
+/* ---------------- who may open which portal ---------------- */
+function pxAccess(){ const r=role(), hr=me().hrRole||"";
+  return { strength:true,
+    staff:["superadmin","hq","principal","clerk"].includes(r)||(r==="viewer"&&me().stuView===true)||!!me().staffId||!!hr,
+    hr:["superadmin","hq","principal","clerk"].includes(r)||["rd","da","coord"].includes(hr),
+    apply:r==="superadmin", cal:true }; }
+const pxList = () => { const A=pxAccess(), R=PX.root; return [
+  ["home","🏠","All portals (home)",R+"#portals",true],["strength","🏫","Strength Portal",R+"#dash",A.strength],["staff","👥","Staff Portal",R+"staff/",A.staff],
+  ["hr","🧑‍💼","HR & Talent Portal",R+"hr/",A.hr],["cal","📅","Calendar",R+"#calendar",A.cal],["apply","🌐","Online applications page",R+"apply/",A.apply]].filter(x=>x[4]); };
+function pxMenuHtml(){ const n=pxNags().length;
+  return `<span class="pxm noprint">${pxNewItems().length?`<button class="pxpill pxblink" data-pxa="new" title="What's new since your last visit">✨ What's new</button> `:""}${n?`<button class="pxpill due pxblink" data-pxa="due" title="Things you have to do">⚠ ${n} due</button> `:""}<button class="btn s" data-pxm="1" aria-haspopup="true">🏠 Portals ▾</button><div class="pxml" hidden role="menu">
+   <div class="pxsec">Go to</div>${pxList().map(([k,i,n,u])=>`<a href="${h(u)}" class="${k===PX.portal?"on":""}" role="menuitem">${i} ${h(n)}</a>`).join("")}
+   <hr><div class="pxsec">For you</div><button data-pxa="job" role="menuitem">🪪 My job card</button><button data-pxa="new" role="menuitem">✨ What's new</button><button data-pxa="tour" role="menuitem">🧭 Tour of this portal</button>${n?`<button data-pxa="due" role="menuitem">⚠ Things due (${n})</button>`:""}</div></span>`; }
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-pxm]"); const open=document.querySelector(".pxml:not([hidden])");
+  if(b){ e.preventDefault(); e.stopPropagation(); const l=b.parentElement.querySelector(".pxml"); const was=!l.hidden; document.querySelectorAll(".pxml").forEach(x=>x.hidden=true); l.hidden=was; return; }
+  if(open&&!e.target.closest(".pxml")) open.hidden=true;
+  const a=e.target.closest("[data-pxa]"); if(!a) return; e.preventDefault(); e.stopPropagation(); document.querySelectorAll(".pxml").forEach(x=>x.hidden=true);
+  const k=a.dataset.pxa; if(k==="job") pxJobCard(); else if(k==="new") pxNewDlg(true); else if(k==="tour") pxTour(true); else if(k==="due") pxDueBox(true); else if(k==="jcprint") pxJcPrint(); },true);
+
+/* ---------------- 💾 unsaved changes ---------------- */
+const PXG = { dirty:null, prevHash:location.hash, skipHash:false };
+const PX_SAVE = /^\W*(save|submit|certify|send for approval|update)\b/i;
+const pxSaveBtn = p => p && [...p.querySelectorAll("button")].find(b=>PX_SAVE.test(b.textContent.trim())&&!b.disabled);
+const pxPanel = el => el.closest("form[data-form]")||el.closest(".panel")||el.closest("fieldset");
+const pxDirty = () => { if(PXG.dirty&&!PXG.dirty.isConnected) PXG.dirty=null; return !!PXG.dirty; };
+function pxMark(t){ if(!S.user||!t.matches?.("input,select,textarea")||t.closest("#modalRoot,.modal,.pxml,.noguard,.combo,.gsearch,#pxBar")) return;
+  if(t.dataset.p!==undefined||t.type==="search"||t.type==="file"||/^(gq|q|lgQ|srch)/.test(t.id||"")) return; const p=pxPanel(t); if(!p||!pxSaveBtn(p)) return; PXG.dirty=p; pxBarPaint(); }
+document.addEventListener("input",e=>pxMark(e.target),true); document.addEventListener("change",e=>pxMark(e.target),true);
+document.addEventListener("submit",e=>{ if(PXG.dirty&&PXG.dirty.contains(e.target)) { PXG.dirty=null; pxBarPaint(); } },true);
+document.addEventListener("click",e=>{ const t=e.target; if(PXG.dirty&&t.closest("button")&&PXG.dirty.contains(t)&&PX_SAVE.test(t.closest("button").textContent.trim())){ PXG.dirty=null; setTimeout(pxBarPaint,0); return; }
+  if(!pxDirty()||t.closest("#modalRoot,.modal,#pxBar,.pxml")) return; const nav=t.closest('a[href]:not([target]),[data-act="go"],[data-act="back"],[data-act="signOut"],[data-act="setupTab"],[data-act="reload"],[data-act="setP"],[data-act="stTab"]');
+  if(!nav||PXG.dirty.contains(nav)) return; e.preventDefault(); e.stopPropagation(); pxAsk(()=>{ PXG.dirty=null; pxBarPaint(); nav.click(); }); },true);
+addEventListener("hashchange",e=>{ if(PXG.skipHash){ PXG.skipHash=false; PXG.prevHash=location.hash; return; }
+  if(pxDirty()){ const want=location.hash; e.stopImmediatePropagation(); history.replaceState(null,"",PXG.prevHash||"#"); pxAsk(()=>{ PXG.dirty=null; pxBarPaint(); location.hash=want; }); return; } PXG.prevHash=location.hash; },true);
+addEventListener("beforeunload",e=>{ if(pxDirty()){ e.preventDefault(); e.returnValue=""; } });
+function pxTitle(p){ return (p?.querySelector("h2,h3,legend")?.textContent||"this page").replace(/\s+/g," ").trim().slice(0,60); }
+function pxAsk(go){ modal(`<h3>💾 You have unsaved changes</h3><p>In <b>${h(pxTitle(PXG.dirty))}</b>. What would you like to do?</p>
+   <div class="row" style="justify-content:space-between"><button class="btn" id="pxBack">← Go back and continue</button><span style="display:flex;gap:8px"><button class="btn r" id="pxDisc">Discard changes</button><button class="btn p" id="pxSave">Save changes</button></span></div>`);
+  document.getElementById("pxBack").onclick=()=>{ closeModal(); PXG.dirty?.scrollIntoView({behavior:"smooth",block:"center"}); };
+  document.getElementById("pxDisc").onclick=()=>{ closeModal(); go(); };
+  document.getElementById("pxSave").onclick=()=>{ const b=pxSaveBtn(PXG.dirty); closeModal(); if(!b){ toast("No Save button found here — please save by hand.",true); return; } b.click(); setTimeout(()=>{ if(!pxDirty()) go(); },900); }; }
+function pxBarPaint(){ let b=document.getElementById("pxBar"); if(!pxDirty()){ b?.remove(); return; }
+  if(!b){ b=document.createElement("div"); b.id="pxBar"; b.className="noprint"; document.body.appendChild(b); }
+  b.innerHTML=`<span>● Unsaved changes — ${h(pxTitle(PXG.dirty))}</span><button class="btn s" id="pxBarD">Discard</button><button class="btn s p" id="pxBarS">💾 Save</button>`;
+  b.querySelector("#pxBarS").onclick=()=>{ const s=pxSaveBtn(PXG.dirty); if(s) s.click(); else PXG.dirty?.scrollIntoView({behavior:"smooth",block:"center"}); };
+  b.querySelector("#pxBarD").onclick=()=>{ PXG.dirty=null; pxBarPaint(); PX.rerender(); toast("Changes discarded."); }; }
+
+/* ---------------- user preferences kept per person (what's new seen, tours done) ---------------- */
+const PXU = { p:null };
+const pxLocal = () => { try{ return JSON.parse(localStorage.getItem("apeis_up_"+me().uid)||"{}"); }catch(e){ return {}; } };
+async function pxPrefs(){ if(PXU.p) return PXU.p; let d=pxLocal(); try{ const R=await DB.queryW("uprefs",[["uid","==",me().uid]]); if(R[0]) d={...d,...R[0]}; }catch(e){} PXU.p=d; return d; }
+async function pxPrefSet(patch){ const p={...(await pxPrefs()),...patch,uid:me().uid}; PXU.p=p; try{ localStorage.setItem("apeis_up_"+me().uid,JSON.stringify(p)); }catch(e){}
+  try{ await DB.apply({set:[{col:"uprefs",id:me().uid,data:{...patch,uid:me().uid},merge:true}],upd:[],inc:[],noIdx:true,noUndo:true},true); }catch(e){} }
+
+/* ---------------- ✨ what's new ---------------- */
+/* p: portals (strength, staff, hr, home, all) · r: roles who see it (all, or superadmin/hq/principal/clerk/teacher/viewer/rd/da/staff) */
+const PX_NEW = [
+  {v:"5.0",p:["all"],r:["all"],t:"🏠 New home page after login: every portal you may open, your messages, approvals, calendar, job card and things due, in one place.",go:"#portals"},
+  {v:"5.0",p:["all"],r:["all"],t:"🏠 Portals ▾ menu at the top of every portal: move between portals from anywhere."},
+  {v:"5.0",p:["all"],r:["all"],t:"💾 If you leave a page with unsaved changes, the portal now asks: Save, Go back or Discard."},
+  {v:"5.0",p:["all"],r:["all"],t:"🧭 Guided tour of each portal (Portals ▾ → Tour of this portal) and 🪪 your own job card (Portals ▾ → My job card)."},
+  {v:"5.0",p:["all"],r:["all"],t:"📅 Calendar: academic, co-curricular and extra-curricular events of all APEIs and each school, upcoming and past.",go:"#calendar"},
+  {v:"5.0",p:["strength","home"],r:["principal"],t:"✅ Certify your school's strength figures when due (weekly, monthly or on dates set by the DQ Office). A reminder keeps coming until it is done.",go:"#scert"},
+  {v:"5.0",p:["strength","home"],r:["teacher"],t:"✅ Class teachers certify that their class list is correct when due.",go:"#scert"},
+  {v:"5.0",p:["strength","home"],r:["principal"],t:"👥 Name the staff who make entries on your behalf (delegates) — the DQ Office approves.",go:"#deleg"},
+  {v:"5.0",p:["strength","home"],r:["superadmin","hq"],t:"👥 Delegates, 📅 events and certifications now come to Approvals with numbered badges; each request also arrives in Messages.",go:"#approvals"},
+  {v:"5.0",p:["strength","home"],r:["superadmin","hq","viewer","principal"],t:"📈 Analysis: ready-made charts of strength, trends, categories and movements — add your own.",go:"#analysis"},
+  {v:"5.0",p:["staff","home"],r:["superadmin"],t:"⚙ Staff Setup rebuilt: posts table with your own titles, Officer category, extra fields, lists, wording, certification and leave settings.",go:"#setup"},
+  {v:"5.0",p:["staff"],r:["superadmin","hq"],t:"☑ Tick staff in the Staff list to change post, designation or status of many at once.",go:"#staff"},
+  {v:"5.0",p:["staff","home"],r:["all"],t:"🗓 Leave: staff apply online, the Principal approves; clerks enter leave in bulk; leave can be read from an AMS file.",go:"#leave"},
+  {v:"5.0",p:["staff","home"],r:["principal","clerk","superadmin","hq"],t:"✅ Staff certification now checks against the latest AMS file, and keeps reminding until done.",go:"#cert"},
+  {v:"5.0",p:["hr","home"],r:["superadmin","hq","rd","da","principal","clerk","coord"],t:"🧑‍💼 HR & Talent is now its own portal, with Admin staff lists, promotions ladder, extra fields and 📈 Analysis & shortlisting.",go:"hr"},
+  {v:"5.0",p:["hr","home"],r:["superadmin"],t:"🌐 Online applications page redesigned: open posts, general applications, downloadable form, visitors count and status check."}
+];
+const vNum = v => String(v||"0").split(".").map(Number).reduce((a,x)=>a*1000+(x||0),0);
+function pxNewItems(){ const P=PXU.p; if(!P||!S.user) return []; const seen=(P.seen||{})[PX.portal]||"0"; const R=[role(),me().hrRole].filter(Boolean);
+  return PX_NEW.filter(x=>vNum(x.v)>vNum(seen)&&(x.p.includes("all")||x.p.includes(PX.portal))&&(x.r.includes("all")||x.r.some(r=>R.includes(r)))); }
+function pxNewDlg(force){ const L=force?PX_NEW.filter(x=>(x.p.includes("all")||x.p.includes(PX.portal))&&(x.r.includes("all")||x.r.some(r=>[role(),me().hrRole].includes(r)))):pxNewItems(); if(!L.length){ toast("Nothing new since your last visit."); return; }
+  modal(`<h3>✨ What's new${force?"":" since your last visit"} — version ${PV}</h3><ul class="pxnew">${L.map(x=>`<li>${h(x.t)}${x.go?` <a href="${h(x.go.startsWith("#")&&PX.portal!=="strength"&&PX.portal!=="home"?PX.root+x.go:x.go==="hr"?PX.root+"hr/":x.go)}" class="mini">open ›</a>`:""}</li>`).join("")}</ul>
+   <div class="row"><button class="btn p" id="pxNewOk">Got it</button></div>`,"wide");
+  document.getElementById("pxNewOk").onclick=async()=>{ closeModal(); await pxPrefSet({seen:{...(PXU.p.seen||{}),[PX.portal]:PV}}); pxHeadPaint(); }; }
+
+/* ---------------- 🧭 guided tour ---------------- */
+let PXT=null;
+function pxTourSteps(){ return (PX.tour||[]).map(s=>({...s,el:typeof s.sel==="function"?s.sel():document.querySelector(s.sel)})).filter(s=>!s.sel||s.el&&s.el.getClientRects().length); }
+function pxTour(now){ if(now){ pxTourRun(); return; } }
+function pxTourRun(){ closeModal(); const L=pxTourSteps(); if(!L.length){ toast("No tour for this page."); return; } PXT={L,i:0}; pxTourShow(); }
+function pxTourEnd(done){ document.getElementById("pxTourHi")?.remove(); document.getElementById("pxTourCard")?.remove(); PXT=null; pxPrefSet({tours:{...(PXU.p?.tours||{}),[PX.portal]:done?"done":"skip"}}); }
+function pxTourShow(){ const T=PXT; if(!T) return; const s=T.L[T.i]; let hi=document.getElementById("pxTourHi"), c=document.getElementById("pxTourCard");
+  if(!hi){ hi=document.createElement("div"); hi.id="pxTourHi"; document.body.appendChild(hi); } if(!c){ c=document.createElement("div"); c.id="pxTourCard"; document.body.appendChild(c); }
+  if(s.el){ s.el.scrollIntoView({block:"center",behavior:"instant"}); } const r=s.el?s.el.getBoundingClientRect():{left:innerWidth/2-1,top:innerHeight/3,width:2,height:2};
+  Object.assign(hi.style,{left:(r.left-6)+"px",top:(r.top-6)+"px",width:(r.width+12)+"px",height:(r.height+12)+"px",display:s.el?"block":"block"});
+  c.innerHTML=`<div class="mini" style="color:#8a6d10;font-weight:800">Step ${T.i+1} of ${T.L.length}</div><h4>${h(s.t)}</h4><p>${s.x}</p><div class="pxtr"><button class="btn s" id="pxTS">Skip tour</button><span style="display:flex;gap:6px">${T.i?`<button class="btn s" id="pxTB">‹ Back</button>`:""}<button class="btn s p" id="pxTN">${T.i<T.L.length-1?"Next ›":"Finish ✓"}</button></span></div>`;
+  const cw=c.offsetWidth, ch=c.offsetHeight; let top=r.bottom+14, left=Math.min(Math.max(10,r.left),innerWidth-cw-10); if(top+ch>innerHeight-10) top=Math.max(10,r.top-ch-14); if(!s.el){ top=innerHeight/2-ch/2; left=innerWidth/2-cw/2; } Object.assign(c.style,{top:top+"px",left:left+"px"});
+  c.querySelector("#pxTS").onclick=()=>pxTourEnd(false); c.querySelector("#pxTN").onclick=()=>{ if(T.i<T.L.length-1){ T.i++; pxTourShow(); } else pxTourEnd(true); }; const b=c.querySelector("#pxTB"); if(b) b.onclick=()=>{ T.i--; pxTourShow(); }; }
+addEventListener("keydown",e=>{ if(!PXT) return; if(e.key==="Escape") pxTourEnd(false); if(e.key==="ArrowRight") document.getElementById("pxTN")?.click(); if(e.key==="ArrowLeft") document.getElementById("pxTB")?.click(); });
+addEventListener("resize",()=>{ if(PXT) pxTourShow(); });
+function pxTourAsk(){ const nm={strength:"Strength Portal",staff:"Staff Portal",hr:"HR & Talent Portal",home:"APEIs portals"}[PX.portal]||"portal";
+  modal(`<h3>👋 Welcome to the ${h(nm)}</h3><p>Would you like a short tour? It shows each part of the screen, one step at a time. You can skip it at any moment, and take it again later from <b>🏠 Portals ▾ → Tour of this portal</b>.</p>
+   <div class="row" style="justify-content:space-between"><button class="btn" id="pxTNo">No thanks — don't ask again</button><span style="display:flex;gap:8px"><button class="btn" id="pxTLater">Later</button><button class="btn p" id="pxTGo">Start the tour ›</button></span></div>`);
+  document.getElementById("pxTGo").onclick=()=>pxTourRun(); document.getElementById("pxTLater").onclick=()=>{ closeModal(); sessionStorage.setItem("apeis_tour_later_"+PX.portal,"1"); };
+  document.getElementById("pxTNo").onclick=()=>{ closeModal(); pxPrefSet({tours:{...(PXU.p?.tours||{}),[PX.portal]:"no"}}); }; }
+
+/* ---------------- 🪪 job card (from the Job Cards doc; printing is recorded) ---------------- */
+function pxJcKeys(){ const r=role(), hr=me().hrRole||"", K=[];
+  if(r==="superadmin") K.push("1"); if(r==="hq") K.push("2"); if(hr==="rd") K.push("3"); if(hr==="da") K.push("4");
+  if(r==="principal") K.push(me().wing?"6":"5"); if(hr==="coord") K.push("7"); if(r==="clerk") K.push("8"); if(r==="teacher") K.push("9"); if(r==="staff") K.push("10");
+  if(r==="viewer"&&!hr) K.push("12"); if(me().guest) K.push("13"); if(me().staffId) K.push("11"); return [...new Set(K)]; }
+function pxJobCard(all){ const J=window.JOBCARDS||[]; const K=pxJcKeys(), L=all?J:J.filter(x=>K.includes(x.k)); const roleName=L.map(x=>x.t.replace(/^\d+\.\s*/,"")).join(" · ");
+  modal(`<div class="pxjc"><h3 style="margin-top:0">🪪 ${all?"All job cards":"My job card"} — ${h(me().name||"")}</h3><p class="mini mute" style="margin:0">${all?"":h(roleName)} · version ${PV}</p>${L.length?L.map(x=>`<h3>${h(x.t)}</h3>${x.html}`).join(""):`<p>No job card is set for your login yet. Ask the Super Admin.</p>`}</div>
+   <div class="row noprint" style="justify-content:space-between"><button class="btn" id="pxJcAll">${all?"Only mine":"All job cards"}</button><span style="display:flex;gap:8px"><button class="btn" data-act="closeModal">Close</button><button class="btn p" data-pxa="jcprint">🖨 Print</button></span></div>`,"wide");
+  document.getElementById("pxJcAll").onclick=()=>pxJobCard(!all); PXU.jcAll=!!all; }
+async function pxJcPrint(){ const J=window.JOBCARDS||[], K=pxJcKeys(), L=PXU.jcAll?J:J.filter(x=>K.includes(x.k));
+  const w=window.open("","_blank"); if(!w) return toast("Allow pop-ups to print.",true);
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Job card — ${h(me().name||"")}</title><style>body{font:14px/1.5 Arial,sans-serif;color:#0f1b33;margin:28px}h1{font-size:20px;margin:0 0 4px}h3{margin:16px 0 4px;color:#0a1a36;border-bottom:2px solid #c9a227;padding-bottom:3px}.m{color:#5b6782;font-size:12px}ul{margin:4px 0 8px 18px;padding:0}</style></head><body>
+   <h1>APEIs Peshawar Garrison — Job card</h1><div class="m">${h(me().name||"")} · printed ${h(new Date().toLocaleString())} · portal version ${PV}</div>${L.map(x=>`<h3>${h(x.t)}</h3>${x.html}`).join("")}<script>setTimeout(()=>{print();},300)<\/script></body></html>`); w.document.close();
+  try{ audit("Job card printed",(PXU.jcAll?"All job cards":"Own job card")+" — "+(me().name||"")); }catch(e){}
+  try{ await DB.apply({set:[{col:"printReq",id:newId(),data:{by:me().uid,byName:me().name||"",role:role(),school:me().school||"",kind:"print",key:"jobcard",title:"Job card — "+(PXU.jcAll?"all appointments":(me().name||"")),rows:1,cols:[],sample:"",why:"Own job card",status:"auto",atMs:Date.now(),at:TS}}],upd:[],inc:[],noIdx:true,noUndo:true},true); }catch(e){} }
+
+/* ---------------- ⚠ due actions: blinking pill + centre box that keeps coming back until done ---------------- */
+const pxNags = () => { try{ return (PX.nags?PX.nags():[]).filter(Boolean); }catch(e){ return []; } };
+let pxNagView="";
+function pxDueBox(force){ const N=pxNags(); if(!N.length){ if(force) toast("Nothing due — well done."); return; } if(!force&&(document.querySelector("#modalRoot .modal")||PXT)) return;
+  modal(`<div style="text-align:center"><div style="font-size:40px" class="pxblink">⚠</div><h3 style="margin:6px 0">Action due</h3></div>
+   ${N.map((n,i)=>`<div class="note" style="display:flex;gap:10px;align-items:center;justify-content:space-between;border-left-color:#b3122a"><span><b>${h(n.t)}</b><br><span class="mini">${h(n.x||"")}</span></span><button class="btn p" data-pxdo="${i}">${h(n.b||"Do it now")} ›</button></div>`).join("")}
+   <div class="row"><button class="btn" id="pxLater">Later</button></div><p class="hint" style="text-align:center">This reminder comes back on every page until it is done.</p>`);
+  document.getElementById("pxLater").onclick=()=>closeModal(); document.querySelectorAll("[data-pxdo]").forEach(b=>b.onclick=()=>{ closeModal(); N[+b.dataset.pxdo].go(); }); }
+function pxAfterRender(){ pxHeadPaint(); pxBarPaint(); if(!S.user||S.user.none||S.user.lockedOut) return; const v=(location.hash||"").split("?")[0];
+  if(PXU.p&&!PXT){ const P=PXU.p, tours=P.tours||{};
+    if(!tours[PX.portal]&&!sessionStorage.getItem("apeis_tour_later_"+PX.portal)&&PX.tour&&!document.querySelector("#modalRoot .modal")){ sessionStorage.setItem("apeis_tour_later_"+PX.portal,"1"); setTimeout(pxTourAsk,600); return; }
+    if(pxNewItems().length&&!sessionStorage.getItem("apeis_new_shown_"+PX.portal)&&!document.querySelector("#modalRoot .modal")){ sessionStorage.setItem("apeis_new_shown_"+PX.portal,"1"); setTimeout(()=>pxNewDlg(false),700); return; } }
+  if(v!==pxNagView){ pxNagView=v; if(pxNags().length) setTimeout(()=>pxDueBox(false),900); } }
+function pxHeadPaint(){ if(!S.user||S.user.none) return; const x=pxMenuHtml(); for(const slot of document.querySelectorAll(".pxslot")){ const l=slot.querySelector(".pxml"), open=l&&!l.hidden; if(slot._x!==x){ slot.innerHTML=x; slot._x=x; if(open) slot.querySelector(".pxml").hidden=false; } } }
+async function pxStart(){ if(!S.user||S.user.none) return; await pxPrefs(); const P=PXU.p; if(!P.seen&&!P.tours){ /* first time ever: nothing is "new" for him */ P.seen={strength:PV,staff:PV,hr:PV,home:PV}; pxPrefSet({seen:P.seen}); } pxAfterRender(); }
+
+/* ---------------- 🔔 every request that waits for someone's approval also arrives in Messages ---------------- */
+const PX_APPR = { approvals:"Student record / login request", printReq:"Print / download request", requests:"Unlock request", staffAppr:"Staff record change",
+  calEv:"Calendar event", deleg:"Delegate (entries on the Principal's behalf)", dcReq:"Day care request", tfrapps:"Transfer application" };
+const PX_LINK = { approvals:"#approvals", printReq:"#approvals?at=pr", requests:"#approvals", staffAppr:"staff/#appr", hrReq:"hr/#hr?t=dash", calEv:"#calendar?t=pend", deleg:"#approvals?at=dg", leaveReq:"staff/#leave?t=req", dcReq:"#approvals?at=dc", tfrapps:"#transfers", hrVac:"hr/#hr?t=vac" };
+{ const o=DB.apply.bind(DB); DB.apply=async function(ops,...rest){ const r=await o(ops,...rest);
+  try{ if(!S.user||isSA()||role()==="hq"||ops?.noNotify) return r; const L=(ops?.set||[]).filter(x=>PX_APPR[x.col]&&/^pending$/i.test(String(x.data?.status||""))&&!x.data?.auto);
+    if(L.length){ const by={}; for(const x of L) by[x.col]=(by[x.col]||0)+1; const uid=me().uid, now=Date.now(), txt=Object.entries(by).map(([c,n])=>`${n} × ${PX_APPR[c]} — open: ${PX_LINK[c]||""}`).join("\n");
+      const d={subj:"🔔 Approval needed — "+Object.keys(by).map(c=>PX_APPR[c]).join(", "),cat:"Approval",from:uid,fromName:me().name||"",fromRole:role(),school:me().school||"ALL",wing:me().wing||"",parts:[uid],to:"rd",viaHead:false,stu:null,status:"open",
+        posts:[{id:newId(),by:uid,byName:me().name||"",byRole:role(),text:`Sent for approval by ${me().name||""}${me().school&&me().school!=="ALL"?" ("+me().school+")":""}:\n${txt}`,atMs:now,kind:"msg"}],lastMs:now,lastBy:uid,readBy:{[uid]:now},atMs:now,auto:true};
+      o({set:[{col:"msgs",id:newId(),data:d}],upd:[],inc:[],del:[],noIdx:true,noUndo:true},true).catch(()=>{}); } }catch(e){}
+  return r; }; }
+
+/* ---------------- printable small helpers shared by the new pages ---------------- */
+const pxBar = (rows, max) => { const M=max||Math.max(1,...rows.map(r=>r[1])); return `<div class="pxbars">${rows.map(([l,v,c])=>`<div style="display:grid;grid-template-columns:minmax(110px,30%) 1fr 60px;gap:8px;align-items:center;margin:3px 0"><span class="mini" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${h(l)}">${h(l)}</span><span style="background:#eef1f7;border-radius:5px;height:18px;overflow:hidden"><i style="display:block;height:100%;width:${Math.max(1,v/M*100)}%;background:${c||"#12284f"};border-radius:5px"></i></span><b class="mini" style="text-align:right">${nf(v)}</b></div>`).join("")}</div>`; };
+function pxLine(points, opt){ opt=opt||{}; const W=opt.w||720, H=opt.h||220, P=34; if(points.length<2) return `<p class="mute">Not enough days yet for a trend.</p>`; const ys=points.map(p=>p[1]), mn=Math.min(...ys), mx=Math.max(...ys), sp=(mx-mn)||1;
+  const X=i=>P+i*(W-2*P)/(points.length-1), Y=v=>H-P-(v-mn)/sp*(H-2*P); const d=points.map((p,i)=>`${i?"L":"M"}${X(i).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(" ");
+  const ticks=[0,Math.floor(points.length/2),points.length-1];
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto" role="img"><line x1="${P}" y1="${H-P}" x2="${W-P}" y2="${H-P}" stroke="#c9d1e0"/><text x="4" y="${Y(mx)+4}" font-size="11" fill="#5b6782">${nf(mx)}</text><text x="4" y="${Y(mn)+4}" font-size="11" fill="#5b6782">${nf(mn)}</text>
+   <path d="${d}" fill="none" stroke="${opt.c||"#12284f"}" stroke-width="2.5"/>${points.map((p,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.6" fill="#c9a227"><title>${h(p[0])}: ${nf(p[1])}</title></circle>`).join("")}
+   ${ticks.map(i=>`<text x="${X(i)}" y="${H-10}" font-size="11" text-anchor="middle" fill="#5b6782">${h(points[i][0])}</text>`).join("")}</svg>`; }
+
+/* back to top / bottom on long pages (Staff and HR portals; the Strength Portal has its own) */
+function pxTopBottom(){ if(document.getElementById("toTop")) return; const b=document.createElement("button"); b.className="pxtop noprint"; b.title="Back to top"; b.textContent="↑"; b.onclick=()=>scrollTo({top:0,behavior:"smooth"});
+  const d=document.createElement("button"); d.className="pxbot noprint"; d.title="Go to the bottom"; d.textContent="↓"; d.onclick=()=>scrollTo({top:document.documentElement.scrollHeight,behavior:"smooth"}); document.body.append(b,d);
+  let t=0; const u=()=>{ t=0; const H=document.documentElement.scrollHeight, y=scrollY; b.classList.toggle("show",y>400); d.classList.toggle("show",H-y-innerHeight>600); };
+  addEventListener("scroll",()=>{ if(!t) t=requestAnimationFrame(u); },{passive:true}); new ResizeObserver(()=>{ if(!t) t=requestAnimationFrame(u); }).observe(document.body); }
+
+/* ---------------- settings shared by portals (cfgx): scert = strength certification, stcert = staff certification, cal = calendar, an/hran = analysis ---------------- */
+S.cfgx = S.cfgx || {};
+async function cfgxLoad(){ try{ const R=await DB.queryW("cfgx",[]); for(const d of R) S.cfgx[d.id]=d; }catch(e){} }
+async function cfgxSave(id, patch){ await DB.apply({set:[{col:"cfgx",id,data:{...patch,atMs:Date.now(),byName:me().name||""},merge:true}],upd:[],inc:[],noIdx:true}); S.cfgx[id]={...(S.cfgx[id]||{}),...patch}; }
+const canSched = () => isSA() || role()==="hq";
+/* period of a schedule: weekly → 2026-W49, monthly → 2026-12, custom → the latest chosen date that has arrived */
+function pxPeriod(c, ms){ ms=ms||Date.now(); const f=c?.freq||"monthly"; if(f==="off") return null; const d=new Date(ms);
+  if(f==="weekly"){ const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())), day=t.getUTCDay()||7; t.setUTCDate(t.getUTCDate()+4-day); const y0=new Date(Date.UTC(t.getUTCFullYear(),0,1)); return `${t.getUTCFullYear()}-W${String(Math.ceil(((t-y0)/864e5+1)/7)).padStart(2,"0")}`; }
+  if(f==="custom"){ const L=(c.dates||[]).filter(x=>x<=isoDay(ms)).sort(); return L.at(-1)||null; }
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; }
+const pxDate = s => { const d=new Date(s+"T12:00"); return isNaN(d)?s:`${String(d.getDate()).padStart(2,"0")}-${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]}-${d.getFullYear()}`; };
+const perLabel = (c,p) => !p?"—":c?.freq==="custom"?"of "+pxDate(p):c?.freq==="weekly"?"week "+p:"month "+p;
+function pxBack(c, n){ const out=[]; if(c?.freq==="custom") return (c.dates||[]).filter(d=>d<=isoDay(Date.now())).sort().reverse().slice(0,n); for(let i=0;i<n;i++){ const d=new Date(); if(c?.freq==="weekly") d.setDate(d.getDate()-7*i); else d.setMonth(d.getMonth()-i); out.push(pxPeriod(c,d.getTime())); } return out; }
+function schedPanel(id, title, extra){ const c={freq:"monthly",dates:[],...(S.cfgx[id]||{})};
+  return `<div class="panel"><h2>⏰ ${h(title)} — when is it due?</h2><p class="hint" style="margin-top:0">Weekly, monthly, or only on dates you choose (the Super Admin and the DQ Office may change this). The people concerned get a blinking reminder and an action box on every page until they certify.</p>
+   <div class="pills" style="gap:8px;align-items:center"><select class="in" id="sch_${id}" style="width:auto">${[["weekly","Every week"],["monthly","Every month"],["custom","On dates I choose"],["off","Off"]].map(([v,l])=>`<option value="${v}" ${c.freq===v?"selected":""}>${l}</option>`).join("")}</select>
+    <input type="date" class="in" id="schd_${id}" style="width:auto"><button class="btn s" data-pxs="add" data-id="${id}">＋ Add date</button></div>
+   <div class="pills" style="margin-top:6px">${(c.dates||[]).slice().sort().map(d=>`<span class="tag">${h(pxDate(d))} <a href="#" data-pxs="del" data-id="${id}" data-d="${h(d)}" style="color:#b3122a;text-decoration:none">✕</a></span>`).join("")||`<span class="mini mute">No dates chosen.</span>`}</div>
+   ${extra||""}<div class="row"><button class="btn p" data-pxs="save" data-id="${id}">Save schedule</button></div></div>`; }
+document.addEventListener("click",async e=>{ const b=e.target.closest("[data-pxs]"); if(!b) return; e.preventDefault(); e.stopPropagation(); const id=b.dataset.id, c=S.cfgx[id]||{};
+  if(b.dataset.pxs==="add"){ const d=document.getElementById("schd_"+id).value; if(!d) return toast("Choose a date.",true); S.cfgx[id]={...c,freq:"custom",dates:[...new Set([...(c.dates||[]),d])]}; PX.rerender(); }
+  else if(b.dataset.pxs==="del"){ S.cfgx[id]={...c,dates:(c.dates||[]).filter(x=>x!==b.dataset.d)}; PX.rerender(); }
+  else if(b.dataset.pxs==="save"){ if(!canSched()) return; const f=document.getElementById("sch_"+id).value; if(f==="custom"&&!(c.dates||[]).length) return toast("Add at least one date.",true);
+    const extra=id==="scert"?{teachers:!!document.getElementById("scTch")?.checked}:id==="stcert"?{ams:!!document.getElementById("stAms")?.checked}:{}; PXG.dirty=null;
+    await cfgxSave(id,{freq:f,dates:c.dates||[],...extra}); audit("Certification schedule",`${id}: ${f}${f==="custom"?" "+(c.dates||[]).join(", "):""}`); toast("Schedule saved."); PX.rerender(); } },true);
+
+window.JOBCARDS = [{"k": "1", "t": "1. Super Admin", "html": "<p><strong>Can do:</strong> everything, in every portal. Set up schools, posts, users, rights, lists and wording. Approve or override anything, restore backups, switch portals on and off (the database enforces it: while a portal is off only the Super Admin gets in), and set the HR chains and rules.</p>\n<p><strong>Must do:</strong></p>\n<ul>\n<li>Approve new logins and replacement logins.</li>\n<li>Take a 🛡 complete backup every week.</li>\n<li>Keep the guides and job cards current.</li>\n<li>Check ⚙ System changes and the audit log weekly.</li>\n<li>Switch off the logins of people who leave, if a Principal has not done so.</li>\n<li>Set when certifications are due (strength and staff lists) — or leave it to the DQ Office.</li>\n<li>Keep the careers page current: open posts, introduction, closing dates.</li>\n<li>Set up posts, categories, extra fields and wording when the work changes.</li>\n</ul>"}, {"k": "2", "t": "2. DQ Office (Staff Officer to the Chairman — the DQ and his clerk)", "html": "<p><strong>Can do:</strong> see all schools and units.</p>\n<ul>\n<li>Review and decide entries, student-record requests, day care and logins in Approvals.</li>\n<li>Approve print and download requests while the Super Admin has delegated them.</li>\n<li>Give the final decision on HR cases in the DQ Office's name.</li>\n<li>Create replacement logins for teachers, clerks, staff and principals.</li>\n<li>Approve calendar events from the schools and the Principals' delegates.</li>\n<li>Set when certifications of strength and of staff lists are due (weekly, monthly or chosen dates).</li>\n<li>Add all-APEIs events to the calendar directly.</li>\n</ul>\n<p><strong>Must do:</strong></p>\n<ul>\n<li>Clear Approvals daily: entries, student records, 👤 Logins and HR cases waiting with the DQ Office.</li>\n<li>Put cases before the Chairman and record the decision.</li>\n<li>Watch the daily strength and certifications.</li>\n<li>Clear 📅 Events and 👥 Delegates in Approvals.</li>\n<li>Follow up schools whose certifications are overdue.</li>\n</ul>"}, {"k": "3", "t": "3. Director Academics & Training (Regional Director)", "html": "<p><strong>Can do:</strong> read all schools in the Strength Portal. In the Staff Portal, see all units' staff and the HR &amp; Talent tab: CV bank, vacancies, candidate matching, interviews, assessments, talent and deployment, training, KPIs, ACRs and reports.</p>\n<p><strong>Must do:</strong></p>\n<ul>\n<li>Decide or forward, within three working days, the HR cases of <strong>teaching staff</strong>: teachers, section heads, principals, PTI, CCA coordinators.</li>\n<li>Countersign (Part III) the ACRs of teaching staff.</li>\n<li>Plan training from the assessments' training needs.</li>\n<li>Review vacancies and shortlists.</li>\n<li>Decide leave applications of teaching staff that are longer than the set number of days.</li>\n<li>Use 📈 Analysis and the shortlist builder in the HR &amp; Talent Portal.</li>\n</ul>"}, {"k": "4", "t": "4. Director Administration & Security", "html": "<p><strong>Can do:</strong> the same views as the Director Academics &amp; Training.</p>\n<p><strong>Must do:</strong></p>\n<ul>\n<li>Decide or forward, within three working days, the HR cases of <strong>administrative and ancillary staff</strong>: clerks, gatekeepers, ayas, malis, sanitary workers and the like.</li>\n<li>Countersign their ACRs.</li>\n<li>Watch the certifications of those staff lists.</li>\n<li>Decide leave applications of admin and ancillary staff that are longer than the set number of days.</li>\n<li>Keep the Admin &amp; support staff master list and promotion ladder current.</li>\n</ul>"}, {"k": "5", "t": "5. Principal", "html": "<p><strong>Can do:</strong> see their own school.</p>\n<ul>\n<li>Confirm or return staff records.</li>\n<li>Raise vacancy requests; shortlist and interview candidates.</li>\n<li>Assess teachers; propose transfers or redeployment.</li>\n<li>Write ACR Part II as Reporting Officer.</li>\n<li>Enter KPIs and plan training.</li>\n<li>Flag and switch off the logins of staff who leave.</li>\n<li>Fill in the School Portal preparation for the school.</li>\n<li>Send school events to the calendar.</li>\n<li>Name delegates who make entries on their behalf.</li>\n<li>Decide staff leave applications.</li>\n</ul>\n<p><strong>Must do:</strong></p>\n<ul>\n<li><strong>The day someone leaves or is posted out:</strong> 👤 Logins of my staff → flag the login and switch it off.</li>\n<li><strong>Every month (or week, as set):</strong> ✅ Certify that the staff list, with AMS IDs, is correct.</li>\n<li><strong>Each term:</strong> assess every teacher.</li>\n<li><strong>Each year:</strong> write the ACRs.</li>\n<li>Answer returned cases quickly.</li>\n<li>Keep the staff records complete.</li>\n<li><strong>When due (weekly, monthly or dates set by the DQ Office):</strong> ✅ certify the strength figures of the school, class by class. A blinking reminder and an action box keep coming until done.</li>\n<li><strong>The same day:</strong> decide staff leave applications.</li>\n<li>Keep 👥 My delegates correct: confirm the clerks and anyone else who enters for you; end a delegation the day the person moves.</li>\n</ul>"}, {"k": "6", "t": "6. Section Head", "html": "<p><strong>Can do:</strong> the same as a Principal for their own section or wing, where the Super Admin has set their wing.</p>\n<p><strong>Must do:</strong></p>\n<ul>\n<li>Flag the logins of teachers of their section who leave.</li>\n<li>Certify the staff list of their section.</li>\n<li>Assess the teachers of their section when asked.</li>\n<li>Certify the strength figures of their wing when due.</li>\n</ul>"}, {"k": "7", "t": "7. Academic Coordinator", "html": "<p><strong>Can do:</strong> see the teachers of their own school, and record assessments and classroom observations.</p>\n<p><strong>Must do:</strong> complete the assessments assigned to them each term, with evidence and training needs.</p>"}, {"k": "8", "t": "8. School Clerk", "html": "<p><strong>Can do:</strong></p>\n<ul>\n<li>Daily entries: admissions, withdrawals, transfers.</li>\n<li>Student records and documents; waiting list and tests; day care; fee returns.</li>\n<li>Staff records and documents for their school; applicants in the CV bank.</li>\n<li>Staff correction requests; the School Portal preparation for their school.</li>\n<li>Enter approved leave for many staff at once, or read it from an AMS leave file.</li>\n<li>Add school events to the calendar, if named as the Principal's delegate for it.</li>\n</ul>\n<p><strong>Must do:</strong></p>\n<ul>\n<li>Enter every movement the same day, with its category and the father's name.</li>\n<li>Keep the student and staff records complete.</li>\n<li>Add each CV received.</li>\n<li>Check staff correction requests.</li>\n<li>Never delete records. Ask through Approvals instead.</li>\n<li>Make entries only as the Principal's approved delegate (shown in Log → 👥 Delegates).</li>\n<li>Enter approved leave the same day.</li>\n</ul>"}, {"k": "9", "t": "9. Class Teacher", "html": "<p><strong>Can do:</strong> see their own class, mark daily attendance, and see their own profile if linked.</p>\n<p><strong>Must do:</strong> mark attendance every morning by the deadline; when due, ✅ certify that the class list is correct; report any wrong student details to the clerk.</p>"}, {"k": "10", "t": "10. Other staff accounts (Sports, CCA etc.)", "html": "<p><strong>Can do:</strong> what the Super Admin allows for that post: messages, figures or student records of their own school.</p>\n<p><strong>Must do:</strong> use the portal only for their duty, and keep their account details current.</p>"}, {"k": "11", "t": "11. Every staff member with a login (My profile)", "html": "<p><strong>Can do:</strong> see their own record and its completeness.</p>\n<ul>\n<li>Ask for corrections.</li>\n<li>Upload certificates.</li>\n<li>See shared assessments and respond.</li>\n<li>Write ACR Part I.</li>\n<li>Apply for leave online and follow its decision.</li>\n</ul>\n<p><strong>Must do:</strong> keep their record correct and complete, and write ACR Part I when asked.</p>"}, {"k": "12", "t": "12. Senior / Viewer", "html": "<p><strong>Can do:</strong> read-only dashboards and reports, as allowed.</p>\n<p><strong>Must do:</strong> nothing in the portal. Prints and downloads need approval.</p>"}, {"k": "13", "t": "13. Guests (QR code)", "html": "<p><strong>Can do:</strong> see only what that QR allows, for as long as it allows.</p>\n<p><strong>Must do:</strong> nothing. Every visit is recorded.</p>"}];
+
+/* =====================================================================
+   v5.0 — STRENGTH PORTAL: 🏠 home of all portals (full screen, shared bar) · 📅 calendar · ✅ certification of strength
+   (principals / section heads, class teachers) · 👥 delegates · 📈 analysis · new Approvals tabs · tour and due reminders
+   ===================================================================== */
+const PX = { root:"", get portal(){ return S.view==="portals"?"home":"strength"; }, rerender:()=>renderView(), saveSt:p=>saveSettings(p,"Saved."),
+  nags:()=>v5Nags(), get tour(){ return S.view==="portals"?TOUR_HOME:TOUR_STR(); } };
+const TOUR_HOME = [
+  {sel:".hubtop h1",t:"Your home page",x:"After signing in you start here. Everything you may open is on this one page."},
+  {sel:"#hbBar",t:"Your shared bar",x:"Messages, approvals waiting for you, the calendar, things due, your job card and what's new — the same for every portal."},
+  {sel:"#hubGrid",t:"Your portals",x:"Click a portal to open it. You only see the portals your login may open."},
+  {sel:".hubtop .pxslot",t:"Portals ▾",x:"This menu is at the top of every portal: move between portals from anywhere, open your job card or take this tour again."},
+  {sel:"#hubCal",t:"Coming up",x:"The next events of the APEIs calendar and of your school."}];
+const TOUR_STR = () => [
+  {sel:"#band h1",t:"Strength Portal",x:"Strength, students, admissions, attendance, fees and reports of all schools."},
+  {sel:'#nav a[href="#dash"]',t:"Dashboard",x:"Today's strength of every school, with changes and alerts."},
+  {sel:'#nav a[href="#students"]',t:"Students",x:"Class and section strength, categories and the student register."},
+  {sel:'#nav a[href="#entry"],#nav a[href="#waiting"]',t:"Entries, admissions & transfers",x:"Admissions, withdrawals and transfers are entered here, the same day."},
+  {sel:'#nav a[href="#approvals"]',t:"Approvals",x:"Everything waiting for a decision, with a numbered badge."},
+  {sel:'#nav a[href="#log"]',t:"Log",x:"Every entry and change: who, what, when."},
+  {sel:'#nav a[href="#reports"]',t:"Reports",x:"Ready reports to print or download (prints need approval)."},
+  {sel:"#gq",t:"Search",x:"Find any student by name, Adm No, class, father's CNIC or phone. Press / to jump here."},
+  {sel:".bell",t:"Notifications",x:"Decisions on your requests and other alerts."},
+  {sel:".ubtn",t:"Your menu",x:"Your account, password, user guide, messages, delegates and more."},
+  {sel:"#band .pxslot",t:"Portals ▾",x:"Move to another portal, open your job card or see what's new."}];
+
+/* ---------------- loading the v5 data ---------------- */
+S.v5 = { cal:null, deleg:null, scert:null, stcert:null, cnt:{} };
+async function v5Load(force){ if(!S.user||S.user.pending) return; if(S.v5.busy&&!force) return; S.v5.busy=true;
+  try{ await cfgxLoad();
+    const [cal,dg,sc]=await Promise.all([DB.queryW("calEv",[]).catch(()=>[]), DB.queryW("deleg",[]).catch(()=>[]),
+      (isSA()||role()==="hq"||role()==="viewer")?DB.queryW("strCert",[]).catch(()=>[]):role()==="principal"?DB.queryW("strCert",[["school","==",me().school]]).catch(()=>[]):role()==="teacher"?DB.queryW("strCert",[["by","==",me().uid]]).catch(()=>[]):[]]);
+    S.v5.cal=cal; S.v5.deleg=dg; S.v5.scert=sc;
+    if(role()==="principal") S.v5.stcert=await DB.queryW("staffCert",[["school","==",me().school]]).catch(()=>[]);
+    const c={}; if(isSA()||role()==="hq"){ for(const [k,col,st] of [["staffAppr","staffAppr","pending"],["leaveReq","leaveReq","Pending"],["hrReq","hrReq","Pending"],["hrVac","hrVac","Submitted"]]) c[k]=(await DB.queryW(col,[["status","==",st]]).catch(()=>[])).length; }
+    if(role()==="principal"){ c.leaveReq=(await DB.queryW("leaveReq",[["school","==",me().school]]).catch(()=>[])).filter(x=>x.status==="Pending").length; }
+    S.v5.cnt=c; }
+  finally{ S.v5.busy=false; S.v5.at=Date.now(); } if(S.user) { if(["portals","calendar","scert","deleg","analysis","approvals"].includes(S.view)) renderView(); else refresh(); pxHeadPaint(); } }
+
+/* ---------------- ⚠ things due for this person ---------------- */
+function v5Nags(){ const N=[]; if(!S.v5.scert&&role()!=="principal"&&role()!=="teacher") return N;
+  const sc=S.cfgx.scert||{freq:"monthly"}, p=pxPeriod(sc);
+  if(p&&role()==="principal"&&S.v5.scert&&!scDone(me().school,wingOfUser(me())||"",p)) N.push({t:"Certify the strength of "+me().school+(wingOfUser(me())?" — "+wingOfUser(me()):""),x:"Due "+perLabel(sc,p)+": confirm that the class and section figures are correct.",b:"Certify now",go:()=>go("scert")});
+  if(p&&role()==="teacher"&&sc.teachers!==false&&S.v5.scert&&!(S.v5.scert||[]).some(c=>c.kind==="class"&&c.by===me().uid&&c.period===p)) N.push({t:`Certify your class list — ${me().tcl||""}-${me().tsec||""}`,x:"Due "+perLabel(sc,p)+": confirm every student on your class list.",b:"Certify now",go:()=>go("scert")});
+  const stc=S.cfgx.stcert||{freq:"monthly"}, sp=pxPeriod(stc);
+  if(sp&&role()==="principal"&&S.v5.stcert&&!S.v5.stcert.some(c=>(c.wing||"")===(me().wing||"")&&c.period===sp)) N.push({t:"Certify the staff list of "+me().school+(me().wing?" — "+me().wing:""),x:"Due "+perLabel(stc,sp)+": confirm every staff member with AMS IDs (Staff Portal).",b:"Open Staff Portal",go:()=>{ location.href="staff/#cert"; }});
+  return N; }
+const scDone = (sch,w,p) => (S.v5.scert||[]).some(c=>c.kind!=="class"&&c.school===sch&&(c.wing||"")===(w||"")&&c.period===p);
+
+/* ---------------- 🏠 home page of all portals ---------------- */
+(()=>{ const st=document.createElement("style"); st.textContent=`
+body.hubon #band,body.hubon #nav,body.hubon #annBar,body.hubon .navback{display:none!important}body.hubon main{max-width:1280px;padding-top:0}
+.hubtop{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:radial-gradient(900px 400px at 20% -40%,#1d3b78 0%,#0b1b3a 60%,#07122a 100%);color:#f6f4ee;margin:0 calc(-1*max(2vw,10px)) 18px;padding:22px max(3vw,18px);border-bottom:3px solid #c9a227}
+.hubtop .hb-l{display:flex;gap:16px;align-items:center}.hubtop img{width:64px;height:64px;border-radius:16px;box-shadow:0 0 0 2px rgba(232,185,49,.6)}
+.hubtop .hb-org{color:#e8b931;font-weight:800;letter-spacing:.06em;font-size:13px;text-transform:uppercase}.hubtop h1{font-size:26px;margin:2px 0;color:#fff}.hubtop small{opacity:.8}
+.hubtop .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.3);box-shadow:none}.hubtop .hb-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hbbar{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:18px}
+.hbt{position:relative;display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid #dde2ec;border-radius:12px;padding:12px 14px;text-decoration:none;color:#0f1b33;cursor:pointer;box-shadow:0 1px 2px rgba(10,26,54,.05);font:inherit;text-align:left}
+.hbt:hover{border-color:#c9a227;transform:translateY(-1px)}.hbt .i{font-size:22px}.hbt b{font-size:14.5px}.hbt small{color:#5b6782;font-size:12px}.hbt .badge{position:absolute;top:8px;right:8px}
+.hbt.warn{border-color:#e5a3ab;background:#fff6f7}
+.hubgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-bottom:18px}
+.hubcard{display:flex;gap:14px;align-items:flex-start;background:#fff;border:1px solid #dde2ec;border-radius:14px;padding:18px;text-decoration:none;color:#0f1b33;box-shadow:0 2px 8px rgba(10,26,54,.05);transition:transform .15s,box-shadow .15s}
+.hubcard:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(10,26,54,.12);border-color:#c9a227}.hubcard .ic{font-size:34px;line-height:1}.hubcard b{font-size:17px;display:block;margin-bottom:3px}.hubcard small{color:#5b6782}
+.hubcard.off{opacity:.6}.hubcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.calrow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #edf0f5}.caldt{flex:none;width:54px;text-align:center;border-radius:9px;background:#0a1a36;color:#fff;padding:4px 0;font-weight:800;line-height:1.1}.caldt small{display:block;font-size:10.5px;font-weight:600;color:#e8b931;text-transform:uppercase}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.calgrid .d{min-height:86px;background:#fff;border:1px solid #e3e7ef;border-radius:8px;padding:4px;font-size:12px}.calgrid .d.o{opacity:.45}.calgrid .d.t{border-color:#c9a227;box-shadow:0 0 0 2px rgba(201,162,39,.3)}
+.calgrid .ev{display:block;border-radius:5px;padding:1px 5px;margin-top:2px;color:#fff;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.calgrid .h{font-weight:800;text-align:center;font-size:12px;color:#5b6782}
+@media (max-width:700px){.calgrid .d{min-height:54px}.calgrid .ev{font-size:10px}}`; document.head.appendChild(st); })();
+const portalTiles = () => { const A=pxAccess(); const L=[
+  {k:"strength",icon:"🏫",name:"Strength Portal",desc:"Strength, students, admissions, attendance, fees, reports",href:"#dash",show:true},
+  {k:"staff",icon:"👥",name:"Staff Portal",desc:"Teaching, admin & ancillary staff, posts, leave, certification",href:"staff/",show:A.staff},
+  {k:"hr",icon:"🧑‍💼",name:"HR & Talent Portal",desc:"CV bank, vacancies, interviews, assessments, cases, ACRs, analysis",href:"hr/",show:A.hr},
+  {k:"cal",icon:"📅",name:"Calendar",desc:"Academic, co-curricular and extra-curricular events",href:"#calendar",show:true},
+  {k:"school",icon:"🏫",name:"School Portal (in preparation)",desc:"Send your present exam, fee and timetable rules",href:"#ssetup",show:isSA()||["hq","principal","clerk"].includes(role())},
+  {k:"apply",icon:"🌐",name:"Online applications page",desc:"The public page where applicants send their CVs",href:"apply/",show:A.apply}]; return L.filter(x=>x.show); };
+function hubTiles(){ const c=S.v5.cnt||{}, unread=(S.msgs||[]).filter(t=>{ try{ return msgUnread(t); }catch(e){ return false; } }).length, nags=v5Nags().length;
+  const appr=(typeof inboxOn==="function"&&inboxOn()?inboxTotal():0)+(c.staffAppr||0)+(c.leaveReq||0)+(c.hrReq||0)+(c.hrVac||0);
+  const wk=(S.v5.cal||[]).filter(e=>e.status==="approved"&&e.from>=isoDay(Date.now())&&e.from<=isoDay(Date.now()+7*864e5)&&calMine(e)).length;
+  const T=[
+    {id:"hbMsg",i:"📨",t:"Messages",s:unread?`${unread} unread`:"Inbox",n:unread,go:"#mail"},
+    ...(isSA()||role()==="hq"||role()==="principal"?[{id:"hbAppr",i:"✅",t:"Approvals",s:appr?`${appr} waiting for you`:"Nothing waiting",n:appr,act:"hubAppr"}]:[]),
+    {id:"hbDue",i:"⚠",t:"Things due",s:nags?`${nags} to do`:"All done",n:nags,pxa:"due",warn:nags},
+    {id:"hbCal",i:"📅",t:"Calendar",s:wk?`${wk} this week`:"Upcoming events",go:"#calendar"},
+    {id:"hbJob",i:"🪪",t:"My job card",s:"What I can & must do",pxa:"job"},
+    {id:"hbNew",i:"✨",t:"What's new",s:"Version "+PV,pxa:"new"},
+    {id:"hbTour",i:"🧭",t:"Tour",s:"How the portals work",pxa:"tour"},
+    {id:"hbGuide",i:"📘",t:"User guide",s:"For your login",act:"guide"},
+    ...(role()==="principal"?[{id:"hbDel",i:"👥",t:"My delegates",s:"Who enters for me",go:"#deleg"}]:[]),
+    ...(["principal","teacher"].includes(role())||canSched()||role()==="viewer"?[{id:"hbCert",i:"✅",t:"Certification",s:"Strength figures",go:"#scert"}]:[]),
+    ...(["superadmin","hq","viewer","principal"].includes(role())?[{id:"hbAn",i:"📈",t:"Analysis",s:"Charts & trends",go:"#analysis"}]:[])];
+  return `<div class="hbbar" id="hbBar">${T.map(x=>`<${x.go?`a href="${x.go}"`:"button"} class="hbt ${x.warn?"warn":""}" id="${x.id}" ${x.pxa?`data-pxa="${x.pxa}"`:""} ${x.act?`data-act="${x.act}"`:""}><span class="i ${x.warn?"pxblink":""}">${x.i}</span><b>${h(x.t)}</b><small>${h(x.s)}</small>${x.n?`<span class="badge">${nf(x.n)}</span>`:""}</${x.go?"a":"button"}>`).join("")}</div>`; }
+VIEWS.portals = { shell:()=>{ if(!S.v5.at) v5Load();
+  const P=portalTiles(), up=(S.v5.cal||[]).filter(e=>e.status==="approved"&&(e.to||e.from)>=isoDay(Date.now())&&calMine(e)).sort((a,b)=>a.from.localeCompare(b.from)).slice(0,7);
+  const C=S.v5.cnt||{}, dec=isSA()||role()==="hq";
+  return `<div class="hubtop"><div class="hb-l"><img src="icon-192.png" alt=""><div><div class="hb-org">${h(ST().org||"APEIs Peshawar Garrison")}</div><h1>Welcome, ${h(me().name||"")}</h1><small>${h(ROLES[role()]||role())}${me().hrRole?" · "+h({rd:"Regional Director",da:"Director Adm & Security",coord:"Coordinator"}[me().hrRole]||""):""}${mySchool()?" · "+h(mySchool()):""}</small></div></div>
+    <div class="hb-r"><span class="pxslot"></span><button class="btn s" data-act="myAcct">👤 My account</button>${DEMO?`<button class="btn s" data-act="switchUser">⇄ Switch role</button>`:`<button class="btn s" data-act="pwDlg">🔑 Password</button>`}<button class="btn s" data-act="signOut">⏻ Sign out</button></div></div>
+   ${hubTiles()}
+   <h2 style="margin:0 0 10px">Your portals</h2><div class="hubgrid" id="hubGrid">${P.map(p=>{ const off=typeof portalOff==="function"&&["staff","hr","apply"].includes(p.k)&&portalOff(p.k);
+     return `<a class="hubcard ${off?"off":""}" href="${h(p.href)}"><span class="ic">${p.icon}</span><span><b>${h(p.name)}</b><small>${h(p.desc)}</small>${off?`<div class="tag t-out" style="margin-top:6px">${isSA()?"switched off for others":"closed for maintenance"}</div>`:""}</span></a>`; }).join("")}</div>
+   <div class="hubcols"><div class="panel" id="hubCal"><div class="ph"><h2>📅 Coming up</h2><a class="btn s" href="#calendar">Full calendar ›</a></div>${S.v5.cal===null?`<p class="mute">Loading…</p>`:up.length?up.map(calRow).join(""):`<p class="mute">No events coming up.${calCanAdd()?" Add them in the Calendar.":""}</p>`}</div>
+    ${dec?`<div class="panel"><div class="ph"><h2>✅ Waiting for a decision</h2><a class="btn s" href="#approvals">Approvals ›</a></div>${[...(typeof INBOX==="function"&&inboxOn()?INBOX().map(([k,l,n])=>[l,n,"#approvals?at="+k]):[]),["👥 Staff record changes",C.staffAppr,"staff/#appr"],["🗓 Leave applications",C.leaveReq,"staff/#leave?t=req"],["🙋 Staff profile corrections",C.hrReq,"hr/#hr?t=dash"],["📢 Vacancy requests",C.hrVac,"hr/#hr?t=vac"]].filter(x=>x[1]).map(([l,n,u])=>`<a href="${u}" class="calrow" style="text-decoration:none;color:inherit;align-items:center"><span style="flex:1">${h(l)}</span><span class="badge">${nf(n)}</span></a>`).join("")||`<p class="mute">Nothing waiting — all decided.</p>`}</div>`
+     :role()==="principal"?`<div class="panel"><h2>⚠ Your school</h2>${v5Nags().map(n=>`<div class="calrow" style="align-items:center"><span style="flex:1"><b>${h(n.t)}</b><br><span class="mini mute">${h(n.x)}</span></span><button class="btn s p" data-act="hubNag" data-id="${h(n.t)}">${h(n.b)}</button></div>`).join("")||`<p class="mute">Nothing due.</p>`}${C.leaveReq?`<a class="calrow" href="staff/#leave?t=req" style="text-decoration:none;color:inherit;align-items:center"><span style="flex:1">🗓 Leave applications to decide</span><span class="badge">${C.leaveReq}</span></a>`:""}</div>`:""}</div>
+   ${isSA()?`<p class="mini" style="margin-top:10px">Who sees this page first after signing in, and each portal's on / off switch: <a href="#setup" data-act="setupTab" data-id="users">Setup → Users → 🔌 Portals</a>.</p>`:""}`; } };
+Object.assign(EXTRA_ACT,{ hubAppr: () => go(isSA()||role()==="hq"?"approvals":"portals"), hubNag: el => { const n=v5Nags().find(x=>x.t===el.dataset.id); if(n) n.go(); } });
+
+/* header: the 🏠 button becomes the shared Portals ▾ menu; the home page hides the Strength bars */
+{ const o=boot; boot=function(...a){ const r=o.apply(this,a); const b=document.querySelector('#band [data-act="go"][data-id="portals"]'); if(b) b.outerHTML='<span class="pxslot"></span>';
+    if(S.user&&!S.user.pending&&!S.v5.started){ S.v5.started=true; v5Load(); pxStart(); } pxHeadPaint(); return r; }; }
+{ const o=renderView; renderView=function(...a){ document.body.classList.toggle("hubon",S.view==="portals"); const r=o.apply(this,a); try{ pxAfterRender(); }catch(e){} return r; }; }
+setInterval(()=>{ if(S.user&&!S.user.pending&&Date.now()-(S.v5.at||0)>5*60e3) v5Load(); },60e3);
+
+/* ---------------- 📅 calendar ---------------- */
+const CAL_TYPES_DEF = [{k:"acad",n:"Academic",c:"#1d4ed8"},{k:"exam",n:"Examinations",c:"#7c3aed"},{k:"cocur",n:"Co-curricular",c:"#0f766e"},{k:"extra",n:"Extra-curricular",c:"#c2410c"},{k:"sport",n:"Sports",c:"#15803d"},{k:"hol",n:"Holiday / closure",c:"#b91c1c"},{k:"meet",n:"Meeting / parents' day",c:"#475569"},{k:"trg",n:"Staff training",c:"#a16207"}];
+const calTypes = () => S.cfgx.cal?.types?.length ? S.cfgx.cal.types : CAL_TYPES_DEF;
+const calType = k => calTypes().find(t=>t.k===k)||{k,n:k||"Event",c:"#334155"};
+const delegOf = (uid, scope) => (S.v5.deleg||[]).find(d=>d.uid===uid&&d.status==="approved"&&(!scope||(d.scopes||[]).includes(scope)));
+const calCanAdd = () => isSA()||role()==="hq"||role()==="principal"||!!delegOf(me().uid,"cal");
+const calSchoolOf = () => isSA()||role()==="hq" ? "" : (me().school&&me().school!=="ALL"?me().school:"");
+const calMine = e => !mySchool()||e.school==="ALL"||e.school===mySchool();
+function calRow(e){ const t=calType(e.type), d=new Date(e.from+"T12:00"); const may=isSA()||role()==="hq"||(e.by===me().uid&&e.status!=="approved");
+  return `<div class="calrow"><span class="caldt">${d.getDate()}<small>${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]}</small></span><span style="flex:1"><b>${h(e.title)}</b> <span class="tag" style="background:${t.c};color:#fff">${h(t.n)}</span> <span class="tag">${e.school==="ALL"?"All APEIs":h(e.school)}</span>${e.status!=="approved"?` <span class="tag ${e.status==="rejected"?"t-out":"t-mid"}">${h(e.status)}</span>`:""}
+    <br><span class="mini mute">${h(fmtD(e.from))}${e.to&&e.to!==e.from?" – "+h(fmtD(e.to)):""}${e.time?" · "+h(e.time):""}${e.venue?" · "+h(e.venue):""}${e.aud?" · for "+h(e.aud):""}</span>${e.desc?`<div class="mini" style="white-space:pre-line">${h(e.desc)}</div>`:""}${e.decNote&&e.status==="rejected"?`<div class="mini neg">Returned: ${h(e.decNote)}</div>`:""}</span>
+    ${may?`<span class="pills noprint" style="gap:4px"><button class="btn s" data-act="calEdit" data-id="${h(e.id)}">✎</button><button class="btn s r" data-act="calDel" data-id="${h(e.id)}">🗑</button></span>`:""}</div>`; }
+VIEWS.calendar = { shell:()=>{ if(!S.v5.at) v5Load(); const p=S.params, t=p.t||"up", sch=p.s??(mySchool()||""), ty=p.ty||"", q=norm(p.q||""), today=isoDay(Date.now());
+  const dec=isSA()||role()==="hq"; const all=(S.v5.cal||[]).filter(e=>(!sch||e.school===sch||e.school==="ALL")&&(!ty||e.type===ty)&&(!q||norm(e.title+" "+(e.desc||"")+" "+(e.venue||"")).includes(q)));
+  const ok=all.filter(e=>e.status==="approved"), pend=(S.v5.cal||[]).filter(e=>e.status==="pending"&&(dec||e.by===me().uid||(role()==="principal"&&e.school===me().school)));
+  const tabs=[["up","Upcoming"],["month","Month"],["past","Past"],["pend",`Waiting for approval${pend.length?` <span class="badge">${pend.length}</span>`:""}`]];
+  let body=""; if(S.v5.cal===null) body=`<p class="mute">Loading…</p>`;
+  else if(t==="up"){ const L=ok.filter(e=>(e.to||e.from)>=today).sort((a,b)=>a.from.localeCompare(b.from)); let m=""; body=L.map(e=>{ const mm=e.from.slice(0,7); const hd=mm!==m?`<h3 style="margin:14px 0 2px">${h(new Date(e.from+"T12:00").toLocaleString("en-GB",{month:"long",year:"numeric"}))}</h3>`:""; m=mm; return hd+calRow(e); }).join("")||`<p class="mute">No upcoming events.</p>`; }
+  else if(t==="past"){ const L=ok.filter(e=>(e.to||e.from)<today).sort((a,b)=>b.from.localeCompare(a.from)); body=L.map(calRow).join("")||`<p class="mute">No past events.</p>`; }
+  else if(t==="pend"){ body=pend.length?`${dec?`<div class="pills" style="gap:6px;margin-bottom:6px"><label class="ck"><input type="checkbox" data-calall> Tick all</label><button class="btn s g" data-act="calDec" data-id="approved">✓ Approve ticked</button><button class="btn s r" data-act="calDec" data-id="rejected">✕ Return ticked</button></div>`:""}${pend.map(e=>`<div style="display:flex;gap:8px;align-items:flex-start">${dec?`<input type="checkbox" data-calsel="${h(e.id)}" style="margin-top:14px">`:""}<div style="flex:1">${calRow(e)}<div class="mini mute">Sent by ${h(e.byName||"")} on ${h(fmtDT(e.atMs))}</div></div></div>`).join("")}`:`<p class="mute">Nothing waiting.</p>`; }
+  else { const ym=p.m||today.slice(0,7), [Y,M]=ym.split("-").map(Number), first=new Date(Y,M-1,1), start=new Date(first); start.setDate(1-((first.getDay()+6)%7)); const cells=[];
+    for(let i=0;i<42;i++){ const d=new Date(start); d.setDate(start.getDate()+i); const ds=isoDay(d.getTime()); const E=ok.filter(e=>e.from<=ds&&(e.to||e.from)>=ds); cells.push(`<div class="d ${d.getMonth()!==M-1?"o":""} ${ds===today?"t":""}"><b>${d.getDate()}</b>${E.map(e=>`<span class="ev" style="background:${calType(e.type).c}" title="${h(e.title)} — ${e.school==="ALL"?"All APEIs":h(e.school)}">${h(e.title)}</span>`).join("")}</div>`); }
+    const pm=new Date(Y,M-2,1), nm=new Date(Y,M,1), f=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+    body=`<div class="ph"><button class="btn s" data-act="setP" data-p="m=${f(pm)}">‹ ${h(pm.toLocaleString("en-GB",{month:"short"}))}</button><h3 style="margin:0">${h(first.toLocaleString("en-GB",{month:"long",year:"numeric"}))}</h3><button class="btn s" data-act="setP" data-p="m=${f(nm)}">${h(nm.toLocaleString("en-GB",{month:"short"}))} ›</button></div>
+     <div class="calgrid">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>`<div class="h">${x}</div>`).join("")}${cells.join("")}</div>`; }
+  return `<div class="panel"><div class="ph"><h2>📅 Calendar — ${sch?h(sch)+" and all-APEIs events":"all APEIs"}</h2><div class="pills" style="gap:6px">${calCanAdd()?`<button class="btn p" data-act="calNew">＋ Add event</button><button class="btn" data-act="calBulk">＋ Add many</button>`:""}<button class="btn" data-act="calPrint">🖨 Print list</button>${dec?`<button class="btn" data-act="calTypes">⚙ Event types</button>`:""}</div></div>
+   <div class="pills noprint" style="gap:6px;margin-bottom:8px"><select class="in" data-act-chg="calSch" style="width:auto">${mySchool()?"":`<option value="">All APEIs (every school)</option>`}${schoolList().map(s=>`<option value="${h(s.code)}" ${sch===s.code?"selected":""}>${h(s.code)} — ${h(s.name)}</option>`).join("")}</select>
+    <button class="pill ${!ty?"on":""}" data-act="setP" data-p="ty=">All types</button>${calTypes().map(x=>`<button class="pill ${ty===x.k?"on":""}" data-act="setP" data-p="ty=${x.k}" style="${ty===x.k?`background:${x.c};border-color:${x.c}`:`border-left:4px solid ${x.c}`}">${h(x.n)}</button>`).join("")}
+    <input class="in" id="calQ" placeholder="search events…" value="${h(p.q||"")}" style="width:200px"></div>
+   <div class="subtabs">${tabs.map(([k,l])=>`<button class="pill ${t===k?"on":""}" data-act="setP" data-p="t=${k}">${l}</button>`).join("")}</div><div id="calBody">${body}</div>
+   <p class="hint">${dec?"Events you add are published at once. Events from schools wait for your approval (Approvals → 📅 Events).":calCanAdd()?"Events you add go to the DQ Office for approval, then appear for everyone.":"Events are added by the DQ Office and the schools."}</p></div>`; } };
+HIDDEN.push(["calendar",()=>true]);
+document.addEventListener("change",e=>{ const t=e.target; if(t.dataset?.actChg==="calSch") setParams({s:t.value}); if(t.dataset?.calall!==undefined) document.querySelectorAll("[data-calsel]").forEach(x=>x.checked=t.checked); });
+document.addEventListener("keyup",e=>{ if(e.target.id==="calQ"){ clearTimeout(window.__calQ); window.__calQ=setTimeout(()=>setParams({q:e.target.value},true),350); } });
+function calDlg(e){ e=e||{}; const dec=isSA()||role()==="hq", sch=dec?"":calSchoolOf();
+  modal(`<h3>${e.id?"✎ Edit event":"＋ Add an event"}</h3><div class="grid"><div class="f wide"><label>Title *</label><input id="ceT" value="${h(e.title||"")}"></div>
+    <div class="f"><label>Type</label><select id="ceY">${calTypes().map(t=>`<option value="${t.k}" ${e.type===t.k?"selected":""}>${h(t.n)}</option>`).join("")}</select></div>
+    <div class="f"><label>For</label><select id="ceS">${dec?`<option value="ALL" ${e.school==="ALL"?"selected":""}>All APEIs</option>${schoolList().map(s=>`<option ${e.school===s.code?"selected":""}>${h(s.code)}</option>`).join("")}`:`<option>${h(sch)}</option>`}</select></div>
+    <div class="f"><label>From *</label><input type="date" id="ceF" value="${h(e.from||"")}"></div><div class="f"><label>To</label><input type="date" id="ceU" value="${h(e.to||"")}"></div>
+    <div class="f"><label>Time</label><input id="ceH" value="${h(e.time||"")}" placeholder="e.g. 0900–1200"></div><div class="f"><label>Venue</label><input id="ceV" value="${h(e.venue||"")}"></div>
+    <div class="f"><label>Who it is for</label><input id="ceA" value="${h(e.aud||"")}" placeholder="students, staff, parents…"></div><div class="f wide"><label>Details</label><textarea id="ceD" rows="3">${h(e.desc||"")}</textarea></div></div>
+   <div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" data-act="calSave" data-id="${h(e.id||"")}">${dec?"Save":"Send for approval"}</button></div>`,"wide"); }
+async function calWrite(list){ const dec=isSA()||role()==="hq", now=Date.now(); const ops={set:[],upd:[],inc:[],noIdx:true};
+  for(const d of list) ops.set.push({col:"calEv",id:d.id||newId(),data:{...d,id:undefined,status:dec?"approved":"pending",by:me().uid,byName:me().name||"",byRole:role(),...(delegOf(me().uid,"cal")&&role()!=="principal"?{forPrincipal:true}:{}),atMs:now,...(dec?{decBy:me().name||"",decMs:now}:{})}});
+  ops.set.forEach(x=>delete x.data.id); await DB.apply(ops); audit("Calendar events "+(dec?"added":"sent for approval"),list.map(x=>`${x.from} ${x.title} (${x.school})`).join("; ").slice(0,800)); await v5Load(true); }
+Object.assign(EXTRA_ACT,{
+  calNew: () => calDlg(), calEdit: el => calDlg((S.v5.cal||[]).find(e=>e.id===el.dataset.id)),
+  calSave: async el => { const g=id=>$(id).value.trim(), d={title:g("#ceT"),type:g("#ceY"),school:g("#ceS"),from:g("#ceF"),to:g("#ceU")||g("#ceF"),time:g("#ceH"),venue:g("#ceV"),aud:g("#ceA"),desc:g("#ceD")};
+    if(!d.title||!d.from) return toast("Write the title and the date.",true); if(d.to<d.from) return toast("'To' is before 'From'.",true); if(el.dataset.id) d.id=el.dataset.id; closeModal(); try{ await calWrite([d]); toast(isSA()||role()==="hq"?"Event saved.":"Sent to the DQ Office for approval."); }catch(e){ toast("Not saved — "+e.message,true); } },
+  calDel: el => ask("Delete this event?","It is removed from the calendar for everyone.","Delete",async()=>{ await DB.apply({set:[],upd:[],inc:[],del:[{col:"calEv",id:el.dataset.id}],noIdx:true}); audit("Calendar event deleted",el.dataset.id); v5Load(true); }),
+  calBulk: () => { const dec=isSA()||role()==="hq"; modal(`<h3>＋ Add many events</h3><p class="hint" style="margin-top:0">One event per line: <b>date | title | type | school</b>${dec?" (school: ALL or a school code)":""}. Dates as 2027-01-15, or 15-01-2027; a range as 2027-01-15 to 2027-01-20. Types: ${calTypes().map(t=>h(t.n)).join(", ")}. You can paste straight from Excel.</p><textarea id="cbL" rows="12" style="font-family:monospace" placeholder="2027-01-15 | Winter vacation ends | Holiday | ALL"></textarea><div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" data-act="calBulkGo">${dec?"Add all":"Send all for approval"}</button></div>`,"wide"); },
+  calBulkGo: async () => { const dec=isSA()||role()==="hq", L=[], bad=[]; const dt=s=>{ s=s.trim(); let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/); if(m) return `${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`; m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/); if(m) return `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`; return ""; };
+    $("#cbL").value.split("\n").map(x=>x.trim()).filter(Boolean).forEach((ln,i)=>{ const c=ln.split(/\s*[|\t]\s*/); const [a,b]=(c[0]||"").split(/\s+to\s+/i); const from=dt(a||""), to=b?dt(b):from, ty=calTypes().find(t=>norm(t.n).startsWith(norm(c[2]||"").slice(0,4))||t.k===c[2]);
+      let sch=(c[3]||"").trim(); if(!dec) sch=calSchoolOf(); else if(!sch||/^all/i.test(sch)) sch="ALL"; else if(!schoolList().some(s=>s.code===sch)) { bad.push(i+1); return; }
+      if(!from||!c[1]) { bad.push(i+1); return; } L.push({title:c[1].trim(),type:ty?.k||"acad",school:sch,from,to:to||from,time:"",venue:"",aud:"",desc:""}); });
+    if(bad.length) return toast("Check line "+bad.slice(0,6).join(", ")+" — date, title or school not understood.",true); if(!L.length) return; closeModal(); await calWrite(L); toast(`${L.length} event${L.length>1?"s":""} ${dec?"added":"sent for approval"}.`); },
+  calDec: async el => { const ids=[...document.querySelectorAll("[data-calsel]:checked")].map(x=>x.dataset.calsel); if(!ids.length) return toast("Tick events first.",true); const st=el.dataset.id;
+    const go2=async note=>{ const now=Date.now(); await DB.apply({set:[],upd:ids.map(id=>({col:"calEv",id,data:{status:st,decBy:me().name||"",decMs:now,decNote:note||""}})),inc:[],noIdx:true}); audit("Calendar events "+st,`${ids.length} event(s)${note?" — "+note:""}`); toast(`${ids.length} ${st==="approved"?"approved":"returned"}.`); v5Load(true); };
+    if(st==="rejected"){ modal(`<h3>Return ${ids.length} event(s)</h3><div class="f"><label>Reason (the school sees it)</label><textarea id="cdN" rows="2"></textarea></div><div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn r" id="cdGo">Return</button></div>`); $("#cdGo").onclick=()=>{ const n=$("#cdN").value.trim(); closeModal(); go2(n); }; } else go2(""); },
+  calTypes: () => { modal(`<h3>⚙ Event types</h3><p class="hint" style="margin-top:0">One per line: <b>key | name | colour</b>. Keep the key when you rename (old events stay in their type).</p><textarea id="ctL" rows="10" style="font-family:monospace">${h(calTypes().map(t=>`${t.k} | ${t.n} | ${t.c}`).join("\n"))}</textarea><div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" data-act="calTypesSave">Save</button></div>`); },
+  calTypesSave: async () => { const L=$("#ctL").value.split("\n").map(x=>x.split("|").map(s=>s.trim())).filter(x=>x[0]&&x[1]).map(([k,n,c])=>({k:norm(k).slice(0,12)||newId(),n,c:/^#[0-9a-f]{3,6}$/i.test(c||"")?c:"#334155"})); if(!L.length) return; await cfgxSave("cal",{types:L}); closeModal(); toast("Saved."); renderView(); },
+  calPrint: () => { const L=(S.v5.cal||[]).filter(e=>e.status==="approved"&&calMine(e)&&(e.to||e.from)>=isoDay(Date.now())).sort((a,b)=>a.from.localeCompare(b.from)); const w=window.open("","_blank"); if(!w) return toast("Allow pop-ups to print.",true);
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Calendar</title><style>body{font:13px Arial;margin:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:5px;text-align:left}th{background:#0a1a36;color:#fff}</style></head><body><h2>${h(ST().org||"APEIs")} — calendar of events (from ${fmtD(isoDay(Date.now()))})</h2><table><tr><th>Date</th><th>Event</th><th>Type</th><th>For</th><th>Time / venue</th></tr>${L.map(e=>`<tr><td>${h(fmtD(e.from))}${e.to&&e.to!==e.from?" – "+h(fmtD(e.to)):""}</td><td><b>${h(e.title)}</b>${e.desc?"<br>"+h(e.desc):""}</td><td>${h(calType(e.type).n)}</td><td>${e.school==="ALL"?"All APEIs":h(e.school)}</td><td>${h([e.time,e.venue].filter(Boolean).join(" · "))}</td></tr>`).join("")}</table><p style="font-size:11px;color:#666">Printed by ${h(me().name||"")} on ${h(new Date().toLocaleString())}</p><script>setTimeout(print,300)<\/script></body></html>`); w.document.close(); audit("Printed","Calendar of events"); },
+});
+
+/* ---------------- ✅ certification of strength: principals / section heads (school figures) and class teachers (class list) ---------------- */
+VIEWS.scert = { shell:()=>{ if(!S.v5.at) v5Load(); const sc={freq:"monthly",teachers:true,...(S.cfgx.scert||{})}, p=pxPeriod(sc);
+  if(S.v5.scert===null) return `<div class="panel">Loading…</div>`;
+  if(role()==="teacher") return scTeacher(sc,p);
+  if(role()==="principal"){ return scPrincipal(sc,p)+scOverview(sc,[me().school]); }
+  return (canSched()?schedPanel("scert","Certification of strength",`<label class="ck" style="margin-top:8px"><input type="checkbox" id="scTch" ${sc.teachers!==false?"checked":""}> Class teachers also certify their class list</label>`):"")+scOverview(sc,schoolList().map(s=>s.code)); } };
+HIDDEN.push(["scert",()=>["superadmin","hq","viewer","principal","teacher"].includes(role())]);
+function scPrincipal(sc,p){ const code=me().school, w=wingOfUser(me())||"", st=schoolStats(code), cls=st.classes.filter(c=>!w||!/school|office/i.test(w)&&wingOfCl(code,c.cl)===w||/school|office/i.test(w)), done=p&&scDone(code,w,p), last=(S.v5.scert||[]).filter(c=>c.kind!=="class"&&c.school===code&&(c.wing||"")===w).sort((a,b)=>b.atMs-a.atMs)[0];
+  if(!p) return `<div class="panel"><h2>✅ Certify strength</h2><p class="mute">Nothing is due now${sc.freq==="custom"&&sc.dates?.length?` — next date: ${h(fmtD((sc.dates||[]).filter(d=>d>isoDay(Date.now())).sort()[0]||""))}`:""}.</p></div>`;
+  return `<div class="panel"><h2>✅ Certify the strength of ${h(code)}${w?" — "+h(w):""} · ${h(perLabel(sc,p))}</h2>${done?`<div class="note" style="border-left-color:#15803d">Certified on ${h(fmtDT(last.atMs))} by ${h(last.byName)}. You may certify again if something changed.</div>`:`<div class="note" style="border-left-color:#b3122a"><b>Due.</b> Check each class against your registers. Untick and explain any class whose figures are wrong — the clerk and the DQ Office see it.</div>`}
+   <div class="pills" style="gap:6px;margin-bottom:6px"><button class="btn s" data-act="scAll">✓ Tick all as correct</button></div>
+   <div class="scroll"><table id="tScert"><tr><th>Correct</th><th>Class</th><th class="n">Sections</th><th class="n">Boys</th><th class="n">Girls</th><th class="n">Strength</th><th class="n">Authorised</th><th>What is wrong</th></tr>${cls.map(c=>`<tr><td><input type="checkbox" data-scok="${h(c.cl)}" checked></td><td><b>${h(c.cl)}</b></td><td class="n">${c.n}</td><td class="n">${nf(c.b)}</td><td class="n">${nf(c.g)}</td><td class="n"><b>${nf(c.str)}</b></td><td class="n">${nf(c.auth)}</td><td><input class="in" data-scnt="${h(c.cl)}" placeholder="e.g. IV-B shows 32, register has 31"></td></tr>`).join("")}
+    <tr class="tot"><td></td><td>Total</td><td class="n">${cls.reduce((a,c)=>a+c.n,0)}</td><td class="n">${nf(cls.reduce((a,c)=>a+c.b,0))}</td><td class="n">${nf(cls.reduce((a,c)=>a+c.g,0))}</td><td class="n">${nf(cls.reduce((a,c)=>a+c.str,0))}</td><td class="n">${nf(cls.reduce((a,c)=>a+c.auth,0))}</td><td></td></tr></table></div>
+   <div class="f" style="margin-top:8px"><label>Anything else (optional)</label><textarea id="scMore" rows="2"></textarea></div>
+   <label class="ck"><input type="checkbox" id="scOk"> I certify that the strength figures above are correct as on ${h(fmtD(Date.now()))}, except what I have marked.</label>
+   <div class="row"><button class="btn p" data-act="scSave">Certify</button></div></div>`; }
+function scTeacher(sc,p){ const k=[me().school,me().tcl,me().tsec].join("|"), L=S.attStu?.[k]; if(L===undefined&&typeof attStudents==="function"){ attStudents(me().school,me().tcl,me().tsec).then(()=>renderView()).catch(()=>{ S.attStu[k]=[]; renderView(); }); }
+  if(sc.teachers===false||!p) return `<div class="panel"><h2>✅ Certify my class list</h2><p class="mute">Nothing is due now.</p></div>`;
+  const done=(S.v5.scert||[]).filter(c=>c.kind==="class"&&c.by===me().uid&&c.period===p).sort((a,b)=>b.atMs-a.atMs)[0], R=(L||[]).filter(r=>r.status==="On roll");
+  return `<div class="panel"><h2>✅ Certify my class list — ${h(me().tcl||"")}-${h(me().tsec||"")} · ${h(perLabel(sc,p))}</h2>${done?`<div class="note" style="border-left-color:#15803d">Certified on ${h(fmtDT(done.atMs))}. You may certify again if something changed.</div>`:`<div class="note" style="border-left-color:#b3122a"><b>Due.</b> Is every child below in your class, with the right name and father's name? Untick and choose the problem where not.</div>`}
+   ${L===undefined?`<p class="mute">Loading your class…</p>`:`<div class="pills" style="gap:6px;margin-bottom:6px"><button class="btn s" data-act="scAll">✓ Tick all as correct</button></div><div class="scroll"><table><tr><th>Correct</th><th>Adm No</th><th>Name</th><th>Father</th><th>Problem</th></tr>${R.map(r=>`<tr><td><input type="checkbox" data-scok="${h(r.id)}" checked></td><td>${h(r.admNo||"")}</td><td>${h(r.name||"")}</td><td>${h(r.father||"")}</td><td><select class="in" data-scis="${h(r.id)}" style="width:auto"><option value="">—</option>${["Has left","Not in my class","Wrong name","Wrong father's name","Wrong category","Other"].map(x=>`<option>${x}</option>`).join("")}</select></td></tr>`).join("")}</table></div>
+   <p class="mini">On the list: <b>${R.length}</b> students.</p><div class="f"><label>Students in my class but NOT on the list (name, father's name — one per line)</label><textarea id="scMore" rows="3"></textarea></div>
+   <label class="ck"><input type="checkbox" id="scOk"> I certify that my class list above is correct, except what I have marked.</label><div class="row"><button class="btn p" data-act="scSave">Certify</button></div>`}</div>`; }
+function scOverview(sc,codes){ const back=[]; if(sc.freq==="custom") back.push(...(sc.dates||[]).filter(d=>d<=isoDay(Date.now())).sort().reverse().slice(0,3)); else for(let i=0;i<3;i++){ const d=new Date(); if(sc.freq==="weekly") d.setDate(d.getDate()-7*i); else d.setMonth(d.getMonth()-i); back.push(pxPeriod(sc,d.getTime())); }
+  const C=S.v5.scert||[], cur=back[0];
+  return `<div class="panel"><div class="ph"><h2>✅ Certifications of strength</h2><span class="mini mute">${h({weekly:"Every week",monthly:"Every month",custom:"On chosen dates",off:"Switched off"}[sc.freq]||"")}</span></div>
+   <div class="scroll"><table><tr><th>School</th>${back.map(p=>`<th>${h(perLabel(sc,p))}</th>`).join("")}<th>Class teachers (${h(perLabel(sc,cur))})</th><th>Problems marked (latest)</th></tr>${codes.map(code=>{ const S2=C.filter(c=>c.school===code&&c.kind!=="class").sort((a,b)=>b.atMs-a.atMs), T=C.filter(c=>c.school===code&&c.kind==="class"&&c.period===cur), secs=(S.schools[code]?.classes||[]).reduce((a,c)=>a+(c.secs||[]).length,0), last=S2[0];
+     return `<tr><td><b>${h(code)}</b></td>${back.map(p=>{ const x=S2.filter(c=>c.period===p); return `<td>${x.length?x.map(c=>`<span class="tag t-ok" title="${h(c.byName)} ${h(fmtDT(c.atMs))}">✓${c.wing?" "+h(c.wing):""}</span>`).join(" "):p===cur?`<span class="tag t-out">due</span>`:`<span class="mute">–</span>`}</td>`; }).join("")}
+      <td>${sc.teachers===false?`<span class="mute">off</span>`:`${new Set(T.map(c=>c.cl+"-"+c.sec)).size} / ${secs}`}</td><td class="mini" style="white-space:normal">${[...(last?.issues||[]).map(i=>`${h(i.cl)}: <b>${h(i.note||"not correct")}</b>`),last?.more?h(last.more):"",...T.flatMap(c=>(c.issues||[]).map(i=>`${h(c.cl)}-${h(c.sec)} ${h(i.name)}: <b>${h(i.issue)}</b>`))].filter(Boolean).join("<br>")||`<span class="mute">none</span>`}</td></tr>`; }).join("")}</table></div></div>`; }
+Object.assign(EXTRA_ACT,{
+  scAll: () => { document.querySelectorAll("[data-scok]").forEach(x=>x.checked=true); document.querySelectorAll("[data-scis]").forEach(x=>x.value=""); },
+  scSave: async () => { if(!$("#scOk")?.checked) return toast("Tick the certificate line first.",true); const sc=S.cfgx.scert||{freq:"monthly"}, p=pxPeriod(sc); if(!p) return toast("Nothing is due now.",true); const now=Date.now(), L=[...document.querySelectorAll("[data-scok]")], issues=[];
+    let data; if(role()==="teacher"){ const R=S.attStu?.[[me().school,me().tcl,me().tsec].join("|")]||[]; for(const x of L){ const is=document.querySelector(`[data-scis="${x.dataset.scok}"]`)?.value; if(!x.checked||is){ const r=R.find(z=>z.id===x.dataset.scok); issues.push({id:x.dataset.scok,name:r?.name||"",admNo:r?.admNo||"",issue:is||"Not correct"}); } }
+      data={kind:"class",school:me().school,cl:me().tcl||"",sec:me().tsec||"",period:p,total:L.length,ok:L.length-issues.length,issues,more:$("#scMore").value.trim()}; }
+    else { const st=schoolStats(me().school); for(const x of L){ const n=document.querySelector(`[data-scnt="${x.dataset.scok}"]`)?.value.trim(); if(!x.checked||n) issues.push({cl:x.dataset.scok,note:n||"not correct"}); }
+      data={kind:"school",school:me().school,wing:wingOfUser(me())||"",period:p,total:st.str,boys:st.b,girls:st.g,classes:L.length,ok:L.length-issues.length,issues,more:$("#scMore").value.trim()}; }
+    await DB.apply({set:[{col:"strCert",id:`${me().school}_${data.kind}_${now.toString(36)}`,data:{...data,by:me().uid,byName:me().name||"",atMs:now}}],upd:[],inc:[],noIdx:true});
+    audit("Strength certified",`${me().school} ${data.kind==="class"?data.cl+"-"+data.sec:""} ${p}: ${data.ok} correct, ${issues.length} marked`); toast("Certified — thank you."); await v5Load(true); }
+});
+
+/* ---------------- 👥 delegates: who makes entries on the Principal's behalf (the DQ Office approves) ---------------- */
+const DG_SCOPES = [["strength","Strength entries & student records"],["cal","Calendar events"],["staff","Staff records"],["cert","Prepares certifications"]];
+VIEWS.deleg = { shell:()=>{ if(!S.v5.at) v5Load(); const dec=isSA()||role()==="hq", D=S.v5.deleg||[];
+  if(role()==="principal"){ if(S.lgU===undefined&&typeof lgUsers==="function"){ S.lgU=null; lgUsers().then(()=>renderView()); } const U=(S.lgU||[]).filter(u=>u.active!==false), mine=D.filter(d=>d.school===me().school);
+    return `<div class="panel"><h2>👥 My delegates — ${h(me().school)}</h2><p class="hint" style="margin-top:0">Name the people who make entries on your behalf (your clerks, a coordinator, a teacher for the calendar…). The DQ Office approves; their entries stay on record as made for you. Clerks already make strength entries by their role — confirm them here so the register is complete.</p>
+     <div class="scroll"><table><tr><th>Person</th><th>Login</th>${DG_SCOPES.map(([,l])=>`<th class="mini" style="white-space:normal">${h(l)}</th>`).join("")}<th>Status</th><th></th></tr>${U.map(u=>{ const d=mine.find(x=>x.uid===u.uid); const sc=d?.scopes||(u.role==="clerk"?["strength","staff"]:[]);
+       return `<tr><td><b>${h(u.name)}</b>${u.role==="clerk"&&!d?` <span class="tag t-mid">clerk — not yet confirmed</span>`:""}</td><td class="mini">${h(ROLES[u.role]||u.role)}</td>${DG_SCOPES.map(([k])=>`<td><input type="checkbox" data-dgs="${h(u.uid)}|${k}" ${sc.includes(k)?"checked":""}></td>`).join("")}<td>${d?`<span class="tag ${d.status==="approved"?"t-ok":d.status==="pending"?"t-mid":"t-out"}">${h(d.status)}</span>`:`<span class="mute">—</span>`}</td>
+        <td class="pills" style="gap:4px"><button class="btn s p" data-act="dgReq" data-id="${h(u.uid)}">${d?"Send changes":"Request"}</button>${d&&d.status!=="ended"?`<button class="btn s r" data-act="dgEnd" data-id="${h(d.id)}">End</button>`:""}</td></tr>`; }).join("")||`<tr><td colspan="9" class="mute">Loading the logins of your school…</td></tr>`}</table></div></div>`; }
+  const P=D.filter(d=>d.status==="pending");
+  return `${dec&&P.length?dgInbox():""}<div class="panel"><div class="ph"><h2>👥 Delegates of all schools</h2></div><p class="hint" style="margin-top:0">Who makes entries on each Principal's behalf. Principals request; ${dec?"you approve here or in Approvals → 👥 Delegates":"the DQ Office approves"}.</p>
+   <div class="scroll"><table><tr><th>School</th><th>Person</th><th>Role</th><th>For</th><th>Status</th><th>Since</th>${dec?"<th></th>":""}</tr>${D.sort((a,b)=>a.school.localeCompare(b.school)||a.name.localeCompare(b.name)).map(d=>`<tr><td><b>${h(d.school)}</b></td><td>${h(d.name)}</td><td class="mini">${h(ROLES[d.role]||d.role||"")}</td><td class="mini">${(d.scopes||[]).map(k=>h(DG_SCOPES.find(x=>x[0]===k)?.[1]||k)).join(", ")}</td><td><span class="tag ${d.status==="approved"?"t-ok":d.status==="pending"?"t-mid":"t-out"}">${h(d.status)}</span></td><td class="mini">${h(fmtD(d.decMs||d.atMs))}</td>${dec?`<td>${d.status!=="ended"?`<button class="btn s r" data-act="dgEnd" data-id="${h(d.id)}">End</button>`:""}</td>`:""}</tr>`).join("")||`<tr><td colspan="7" class="mute">No delegates recorded yet.</td></tr>`}</table></div></div>`; } };
+HIDDEN.push(["deleg",()=>["superadmin","hq","viewer","principal"].includes(role())]);
+function dgInbox(){ const P=(S.v5.deleg||[]).filter(d=>d.status==="pending");
+  return `<div class="panel"><h2>👥 Delegates waiting for approval (${P.length})</h2>${P.length?`<div class="pills" style="gap:6px;margin-bottom:6px"><label class="ck"><input type="checkbox" data-dgall> Tick all</label><button class="btn s g" data-act="dgDec" data-id="approved">✓ Approve ticked</button><button class="btn s r" data-act="dgDec" data-id="rejected">✕ Reject ticked</button></div>
+   <div class="scroll"><table><tr><th></th><th>School</th><th>Person</th><th>Role</th><th>For</th><th>Asked by</th><th>When</th></tr>${P.map(d=>`<tr><td><input type="checkbox" data-dgsel="${h(d.id)}"></td><td><b>${h(d.school)}</b></td><td>${h(d.name)}</td><td class="mini">${h(ROLES[d.role]||d.role||"")}</td><td class="mini">${(d.scopes||[]).map(k=>h(DG_SCOPES.find(x=>x[0]===k)?.[1]||k)).join(", ")}</td><td class="mini">${h(d.byName||"")}</td><td class="mini">${h(fmtDT(d.atMs))}</td></tr>`).join("")}</table></div>`:`<p class="mute">Nothing waiting.</p>`}</div>`; }
+document.addEventListener("change",e=>{ if(e.target.dataset?.dgall!==undefined) document.querySelectorAll("[data-dgsel]").forEach(x=>x.checked=e.target.checked); });
+Object.assign(EXTRA_ACT,{
+  dgReq: async el => { const uid=el.dataset.id, u=(S.lgU||[]).find(x=>x.uid===uid); if(!u) return; const sc=DG_SCOPES.map(([k])=>k).filter(k=>document.querySelector(`[data-dgs="${uid}|${k}"]`)?.checked); if(!sc.length) return toast("Tick at least one thing he may do for you.",true);
+    await DB.apply({set:[{col:"deleg",id:`${me().school}_${uid}`,data:{school:me().school,uid,name:u.name||"",role:u.role,scopes:sc,status:"pending",by:me().uid,byName:me().name||"",atMs:Date.now()}}],upd:[],inc:[],noIdx:true}); audit("Delegate requested",`${me().school}: ${u.name} — ${sc.join(", ")}`); toast("Sent to the DQ Office for approval."); v5Load(true); },
+  dgEnd: el => ask("End this delegation?","From now on this person no longer makes entries on the Principal's behalf. The record stays.","End",async()=>{ await DB.apply({set:[],upd:[{col:"deleg",id:el.dataset.id,data:{status:"ended",endBy:me().name||"",endMs:Date.now()}}],inc:[],noIdx:true}); audit("Delegate ended",el.dataset.id); v5Load(true); }),
+  dgDec: async el => { const ids=[...document.querySelectorAll("[data-dgsel]:checked")].map(x=>x.dataset.dgsel); if(!ids.length) return toast("Tick first.",true); const st=el.dataset.id, now=Date.now();
+    await DB.apply({set:[],upd:ids.map(id=>({col:"deleg",id,data:{status:st,decBy:me().name||"",decMs:now}})),inc:[],noIdx:true}); audit("Delegates "+st,ids.join(", ")); toast(`${ids.length} ${st}.`); v5Load(true); } });
+
+/* new tabs in Approvals (numbered badges) */
+const INBOX_X = () => (isSA()||role()==="hq") ? [["ev","📅 Events",(S.v5.cal||[]).filter(e=>e.status==="pending").length],["dg","👥 Delegates",(S.v5.deleg||[]).filter(d=>d.status==="pending").length]] : [];
+{ const o=VIEWS.approvals.shell; VIEWS.approvals.shell=function(...a){ const at=S.params.at; if((isSA()||role()==="hq")&&(at==="ev"||at==="dg")){ const x=o.apply(this,a), i=x.indexOf('<div class="panel'); const tabs=i>0?x.slice(0,i):"";
+    if(at==="dg") return tabs+dgInbox(); const P=(S.v5.cal||[]).filter(e=>e.status==="pending");
+    return tabs+`<div class="panel"><div class="ph"><h2>📅 Calendar events waiting for approval (${P.length})</h2><a class="btn s" href="#calendar?t=pend">Open in the calendar ›</a></div>${P.length?`<div class="pills" style="gap:6px;margin-bottom:6px"><label class="ck"><input type="checkbox" data-calall> Tick all</label><button class="btn s g" data-act="calDec" data-id="approved">✓ Approve ticked</button><button class="btn s r" data-act="calDec" data-id="rejected">✕ Return ticked</button></div>${P.map(e=>`<div style="display:flex;gap:8px"><input type="checkbox" data-calsel="${h(e.id)}" style="margin-top:14px"><div style="flex:1">${calRow(e)}<div class="mini mute">Sent by ${h(e.byName||"")} · ${h(fmtDT(e.atMs))}</div></div></div>`).join("")}`:`<p class="mute">Nothing waiting.</p>`}</div>`; }
+  return o.apply(this,a); }; }
+
+/* ---------------- 📈 analysis: ready-made charts + your own ---------------- */
+const AN_MEAS = [["str","Strength"],["b","Boys"],["g","Girls"],["auth","Authorised seats"],["vac","Seats free (authorised − strength)"],["util","Seats used %"],["wait","Waiting list"],["n","Sections"]];
+const AN_BY = [["school","School"],["class","Class (one school)"],["wing","Wing (Pre-school / Junior / Middle / Senior)"],["cat","Category"],["trend","Day by day (trend)"]];
+const AN_READY = [
+  {n:"Strength by school",m:"str",by:"school"},{n:"Boys and girls by school",m:"b",m2:"g",by:"school"},{n:"Seats used % by school",m:"util",by:"school"},{n:"Seats free by school",m:"vac",by:"school"},
+  {n:"Strength by category (all schools)",m:"str",by:"cat"},{n:"Strength by wing (all schools)",m:"str",by:"wing"},{n:"Waiting list by school",m:"wait",by:"school"},{n:"Strength trend — all APEIs (last 90 days)",m:"str",by:"trend",days:90}];
+function anData(q){ const codes=(q.sch?[q.sch]:schoolList().map(s=>s.code)).filter(c=>!mySchool()||c===mySchool()), val=(x,m)=>m==="vac"?x.auth-x.str:m==="util"?(x.auth?Math.round(x.str/x.auth*100):0):m==="n"?x.n:(x[m]||0);
+  if(q.by==="trend"){ const since=isoDay(Date.now()-(q.days||90)*864e5); return (S.snapshots||[]).filter(s=>s.day>=since).map(s=>[s.day.slice(5),codes.reduce((a,c)=>a+(Number((s.d||{})[c]?.[q.m==="b"||q.m==="g"?q.m:"str"])||0),0)]); }
+  if(q.by==="school") return codes.map(c=>{ const x=schoolStats(c); return [c,val(x,q.m),q.m2?val(x,q.m2):null]; });
+  if(q.by==="class"){ const c=codes[0]; return c?schoolStats(c).classes.map(x=>[x.cl,val(x,q.m),q.m2?val(x,q.m2):null]):[]; }
+  if(q.by==="wing"){ const r={}; for(const c of codes) for(const x of schoolStats(c).classes){ const w=wingOfCl(c,x.cl)||"Other"; r[w]=r[w]||{str:0,b:0,g:0,auth:0,wait:0,n:0}; for(const k in r[w]) r[w][k]+=x[k]||0; } return Object.entries(r).map(([w,x])=>[w,val(x,q.m),q.m2?val(x,q.m2):null]); }
+  if(q.by==="cat"){ const r={}; for(const c of codes){ const t=schoolStats(c).cats||{}; for(const [k,v] of Object.entries(t)) r[k]=(r[k]||0)+v; } return Object.entries(r).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[catLabel(k)||k,v,null]); }
+  return []; }
+VIEWS.analysis = { shell:()=>{ if(!S.v5.at) v5Load(); const p=S.params, mine=S.cfgx.an?.presets||[], all=[...AN_READY.map((x,i)=>({...x,id:"r"+i,ready:true})),...mine.map((x,i)=>({...x,id:"m"+i}))];
+  const sel=all.find(x=>x.id===p.a)||null, q=sel?{...sel,sch:p.sch||sel.sch||""}:{n:"My chart",m:p.m||"str",m2:p.m2||"",by:p.by||"school",sch:p.sch||"",days:Number(p.days)||90};
+  const D=anData(q), isT=q.by==="trend", mLab=k=>AN_MEAS.find(x=>x[0]===k)?.[1]||k;
+  return `<div class="panel"><div class="ph"><h2>📈 Analysis</h2><span class="mini mute">${mySchool()?"Your school":"All schools"} · live figures</span></div>
+   <div class="pills" style="gap:6px;margin-bottom:6px"><span class="mini"><b>Ready-made:</b></span>${all.filter(x=>x.ready).map(x=>`<button class="pill ${p.a===x.id?"on":""}" data-act="setP" data-p="a=${x.id}">${h(x.n)}</button>`).join("")}</div>
+   ${mine.length?`<div class="pills" style="gap:6px;margin-bottom:6px"><span class="mini"><b>Saved:</b></span>${all.filter(x=>!x.ready).map(x=>`<button class="pill ${p.a===x.id?"on":""}" data-act="setP" data-p="a=${x.id}">${h(x.n)}</button>`).join("")}</div>`:""}
+   <details ${sel?"":"open"} style="margin:8px 0"><summary><b>🛠 Make your own chart</b></summary><div class="grid" style="margin-top:8px">
+     <div class="f"><label>Show</label><select id="anM">${AN_MEAS.map(([k,l])=>`<option value="${k}" ${q.m===k?"selected":""}>${h(l)}</option>`).join("")}</select></div>
+     <div class="f"><label>Compare with (optional)</label><select id="anM2"><option value="">—</option>${AN_MEAS.map(([k,l])=>`<option value="${k}" ${q.m2===k?"selected":""}>${h(l)}</option>`).join("")}</select></div>
+     <div class="f"><label>By</label><select id="anBy">${AN_BY.map(([k,l])=>`<option value="${k}" ${q.by===k?"selected":""}>${h(l)}</option>`).join("")}</select></div>
+     ${mySchool()?"":`<div class="f"><label>School</label><select id="anS"><option value="">All schools</option>${schoolList().map(s=>`<option ${q.sch===s.code?"selected":""}>${h(s.code)}</option>`).join("")}</select></div>`}
+     <div class="f"><label>Days (trend)</label><input type="number" id="anD" value="${q.days||90}" min="7" max="400"></div></div>
+     <div class="row" style="justify-content:flex-start"><button class="btn p" data-act="anRun">Show</button>${canSched()?`<button class="btn" data-act="anKeep">💾 Save as a ready chart for everyone</button>`:""}${sel&&!sel.ready&&canSched()?`<button class="btn r" data-act="anDel" data-id="${h(sel.id)}">Delete this saved chart</button>`:""}</div></details>
+   <h3 style="margin:10px 0 6px">${h(q.n)}${q.sch?" — "+h(q.sch):""}</h3>
+   ${!D.length?`<p class="mute">No figures.</p>`:isT?pxLine(D):`<div class="${q.m2?"hubcols":""}"><div>${q.m2?`<b class="mini">${h(mLab(q.m))}</b>`:""}${pxBar(D.map(x=>[x[0],Math.max(0,x[1])]))}</div>${q.m2?`<div><b class="mini">${h(mLab(q.m2))}</b>${pxBar(D.map(x=>[x[0],Math.max(0,x[2]||0),"#c9a227"]))}</div>`:""}</div>`}
+   <details style="margin-top:10px"><summary class="mini">Show the figures as a table</summary><div class="scroll"><table><tr><th>${h(AN_BY.find(x=>x[0]===q.by)?.[1]||"")}</th><th class="n">${h(mLab(q.m))}</th>${q.m2?`<th class="n">${h(mLab(q.m2))}</th>`:""}</tr>${D.map(x=>`<tr><td>${h(x[0])}</td><td class="n">${nf(x[1])}</td>${q.m2?`<td class="n">${nf(x[2])}</td>`:""}</tr>`).join("")}</table></div></details></div>`; } };
+HIDDEN.push(["analysis",()=>["superadmin","hq","viewer","principal"].includes(role())]);
+Object.assign(EXTRA_ACT,{
+  anRun: () => go("analysis",{m:$("#anM").value,m2:$("#anM2").value,by:$("#anBy").value,sch:$("#anS")?.value||"",days:$("#anD").value}),
+  anKeep: () => { const n=prompt("Name of this chart (everyone will see it):"); if(!n) return; const L=[...(S.cfgx.an?.presets||[]),{n:n.trim(),m:$("#anM").value,m2:$("#anM2").value,by:$("#anBy").value,sch:$("#anS")?.value||"",days:Number($("#anD").value)||90}];
+    cfgxSave("an",{presets:L}).then(()=>{ toast("Saved."); go("analysis",{a:"m"+(L.length-1)}); }); },
+  anDel: el => { const i=Number(el.dataset.id.slice(1)), L=(S.cfgx.an?.presets||[]).filter((x,j)=>j!==i); cfgxSave("an",{presets:L}).then(()=>{ toast("Deleted."); go("analysis",{}); }); } });
+
+/* menu entries: delegates, certification, calendar, analysis */
+{ const o=boot; boot=function(...a){ const r=o.apply(this,a); const u=document.getElementById("umenu"); if(u&&!u.querySelector('[data-id="calendar"]')){ const at=u.querySelector('[data-act="jobCard"]');
+    const add=`<button data-act="go" data-id="calendar" role="menuitem">📅 Calendar</button>${["principal","teacher","superadmin","hq","viewer"].includes(role())?`<button data-act="go" data-id="scert" role="menuitem">✅ Certify strength</button>`:""}${["principal","superadmin","hq","viewer"].includes(role())?`<button data-act="go" data-id="deleg" role="menuitem">👥 ${role()==="principal"?"My delegates":"Delegates"}</button><button data-act="go" data-id="analysis" role="menuitem">📈 Analysis</button>`:""}`;
+    if(at){ at.insertAdjacentHTML("beforebegin",add); at.outerHTML=`<button data-pxa="job" role="menuitem">🪪 My job card</button>`; } } return r; }; }
+/* Log: link to the delegates register */
+{ const o=VIEWS.log.shell; VIEWS.log.shell=function(...a){ const x=o.apply(this,a); return ["superadmin","hq","viewer","principal"].includes(role())?x.replace('<div class="panel','<div class="pills noprint" style="gap:6px;margin-bottom:8px"><a class="btn s" href="#deleg">👥 Delegates — who enters on the Principal\'s behalf</a><a class="btn s" href="#scert">✅ Certifications</a></div><div class="panel'):x; }; }
 
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
