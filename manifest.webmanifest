@@ -1,6 +1,6 @@
 {
- "name": "APEIs Strength Portal",
- "short_name": "APEIs Strength",
+ "name": "APEIs Portals",
+ "short_name": "APEIs Portals",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
