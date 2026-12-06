@@ -1,0 +1,49 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Apply online — APEIs</title>
+<link rel="icon" href="../icon-192.png"><style>
+:root{--navy:#0b1f3a;--gold:#c9a227;--line:#d7dde6}*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f5f9;color:#1e293b}
+.band{background:var(--navy);color:#fff;padding:18px 16px;border-bottom:3px solid var(--gold);display:flex;gap:12px;align-items:center}.band img{height:52px;border-radius:8px;background:#fff}
+.band h1{margin:0;font-size:20px}.band small{opacity:.8}main{max-width:820px;margin:16px auto;padding:0 12px 60px}.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media(max-width:600px){.grid{grid-template-columns:1fr}}
+.ck{display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:4px 12px 4px 0}.ck input{width:auto}.btn{background:var(--navy);color:#fff;border:0;border-radius:9px;padding:12px 18px;font-weight:700;font-size:15px;cursor:pointer}.btn:disabled{opacity:.5}
+.note{background:#fff8e6;border-left:4px solid var(--gold);padding:10px 12px;border-radius:8px}.ok{background:#e9f8ef;border-left-color:#15803d}.mute{color:#64748b;font-size:13px}</style></head>
+<body><div class="band"><img id="logo" src="../icon-192.png" alt="" onerror="this.style.display='none'"><div><h1 id="org">APEIs Peshawar Garrison</h1><small>Apply online for teaching posts</small></div></div>
+<main id="m"><div class="panel">Loading…</div></main>
+<script type="module">
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC4o7bCsrmeZG8Hi20i3GQ0WDMXMR8Nmvc",
+  authDomain: "apeis-strength.firebaseapp.com",
+  projectId: "apeis-strength",
+  storageBucket: "apeis-strength.firebasestorage.app",
+  messagingSenderId: "689913779995",
+  appId: "1:689913779995:web:a7e587e803b6405a70a5be",
+  measurementId: "G-TB9EWXYMC9"
+};
+const V="10.14.1", B=`https://www.gstatic.com/firebasejs/${V}/`, $=s=>document.querySelector(s), h=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const m=$("#m"); let P={}, db, F, A, user;
+const msg=(t,ok)=>m.innerHTML=`<div class="panel"><div class="note ${ok?"ok":""}">${t}</div></div>`;
+async function start(){ if(!FIREBASE_CONFIG.apiKey||FIREBASE_CONFIG.apiKey.startsWith("PASTE")) return msg("Demo copy — not connected.");
+  const [AP,AU,FS]=await Promise.all([import(B+"firebase-app.js"),import(B+"firebase-auth.js"),import(B+"firebase-firestore.js")]); F=FS; A=AU; const app=AP.initializeApp(FIREBASE_CONFIG,"apply"); db=FS.getFirestore(app); const auth=AU.getAuth(app);
+  try{ user=(await AU.signInAnonymously(auth)).user; }catch(e){ return msg("The application form is not available right now ("+h(e.code||e.message)+")."); }
+  try{ const d=await FS.getDoc(FS.doc(db,"pub","apply")); P=d.data()||{}; }catch(e){ P={}; }
+  if(P.org) $("#org").textContent=P.org; if(P.logo) $("#logo").src=P.logo;
+  if(!P.on) return msg("Online applications are closed at the moment. Please check again later.");
+  form(); }
+function form(){ m.innerHTML=`<div class="panel">${P.msg?`<div class="note">${h(P.msg)}</div>`:""}<p class="mute">Fields marked * are required. Your details are used only for recruitment at APEIs.</p>
+ <div class="grid"><div><label>Full name *</label><input id="n"></div><div><label>Father / husband name *</label><input id="f"></div><div><label>Gender</label><select id="g"><option></option><option>Female</option><option>Male</option></select></div><div><label>Mobile *</label><input id="p" inputmode="tel" placeholder="0300-1234567"></div><div><label>Email</label><input id="e" type="email"></div><div><label>CNIC</label><input id="c" placeholder="12345-1234567-1"></div><div><label>City / address</label><input id="y"></div><div><label>Teaching experience (years)</label><input id="x" type="number" min="0" step="0.5"></div><div><label>Subjects you teach *</label><input id="s"></div><div><label>Classes you have taught</label><input id="l" placeholder="e.g. VI–VIII, Matric"></div><div><label>Professional qualification</label><input id="pr" placeholder="B.Ed, M.Ed…"></div><div><label>Present job</label><input id="w"></div></div>
+ <label>Qualifications — one per line: Degree | Subject | Institution | Year *</label><textarea id="q" rows="4" placeholder="MSc | Mathematics | University of Peshawar | 2018"></textarea>
+ <label>Posts you apply for *</label><div>${(P.posts||[]).map(x=>`<label class="ck"><input type="checkbox" data-po="${h(x.id)}"> ${h(x.name)}</label>`).join("")}</div>
+ <label>Campuses *</label><div>${(P.schools||[]).map(c=>`<label class="ck"><input type="checkbox" data-sc="${h(c)}"> ${h((P.units||[]).find(u=>u.code===c)?.name||c)}</label>`).join("")}</div>
+ <label>Your CV (PDF, Word or a photo, up to 1.5 MB)</label><input type="file" id="cv" accept=".pdf,.doc,.docx,image/*">
+ <label class="ck" style="margin-top:12px"><input type="checkbox" id="ok"> I agree that my CV may be kept and considered for future vacancies at APEIs.</label>
+ <div style="margin-top:14px"><button class="btn" id="go">Send my application</button></div></div>`; $("#go").onclick=send; }
+const b64=f=>new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]); r.onerror=()=>rej(r.error); r.readAsDataURL(f); });
+async function send(){ const v=id=>$("#"+id).value.trim(), posts=[...document.querySelectorAll("[data-po]")].filter(x=>x.checked).map(x=>x.dataset.po), schools=[...document.querySelectorAll("[data-sc]")].filter(x=>x.checked).map(x=>x.dataset.sc), f=$("#cv").files[0];
+  if(!v("n")||!v("f")||!v("p")||!v("s")||!v("q")) return alert("Please fill every field marked *."); if(!posts.length||!schools.length) return alert("Choose at least one post and one campus."); if(!$("#ok").checked) return alert("Please tick the consent box.");
+  if(f&&f.size>1.5*1048576) return alert("The CV is larger than 1.5 MB. Please send a smaller file (a PDF or a clear photo)."); $("#go").disabled=true; $("#go").textContent="Sending…";
+  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,8), quals=v("q").split("\n").map(l=>l.trim()).filter(Boolean).map(l=>{ const a=l.split("|").map(x=>x.trim()); return {deg:a[0]||"",subj:a[1]||"",inst:a[2]||"",year:a[3]||""}; });
+  try{ let parts=0; if(f){ const d=await b64(f), n=Math.ceil(d.length/700000); for(let k=0;k<n;k++) await F.setDoc(F.doc(db,"hrPubBlob",id+"_"+k),{pub:id,k,data:d.slice(k*700000,(k+1)*700000),schools,uid:user.uid}); parts=n; }
+    await F.setDoc(F.doc(db,"hrPublic",id),{name:v("n"),father:v("f"),gender:v("g"),phone:v("p"),email:v("e"),cnic:v("c"),city:v("y"),expYears:Number(v("x"))||0,subjects:v("s"),classes:v("l"),prof:v("pr"),current:v("w"),quals,prefPosts:posts,schools,consent:true,cvName:f?.name||"",cvMime:f?.type||"",parts,state:"new",uid:user.uid,atMs:Date.now()});
+    msg(`<b>Thank you, ${h(v("n"))}.</b> Your application has been received. If you are shortlisted you will be contacted on ${h(v("p"))}.`,true); }
+  catch(e){ $("#go").disabled=false; $("#go").textContent="Send my application"; alert("Not sent: "+(e.code||e.message)); } }
+start();
+</script></body></html>

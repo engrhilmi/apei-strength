@@ -813,7 +813,7 @@ const Local = {
     S.reqs = V("requests").filter(r=>r.day>=isoDay(Date.now()-3*864e5)).map(r=>({...r, atMs:toMs(r.at)}));
   },
   async start(){ this.load(); this.pull(); let uid=null; try{ uid=localStorage.getItem(this.KEY+"_who"); }catch(e){}
-    S.user = uid && this.st.users[uid] ? this.st.users[uid] : null; S.ready=true; boot(); if(S.user) ensureSnapshot(); },
+    S.user = uid && this.st.users[uid] ? this.st.users[uid] : null; S.ready=true; if(S.user&&!location.hash) S.view=homeView(); boot(); if(S.user) ensureSnapshot(); },
   demoLogin(uid){ try{ localStorage.setItem(this.KEY+"_who", uid); }catch(e){} S.user=this.st.users[uid]; S.view=homeView(); S.dashSchool=null; location.hash=S.view; boot(); ensureSnapshot(); },
   async signOut(){ try{ localStorage.removeItem(this.KEY+"_who"); }catch(e){} S.user=null; boot(); },
   async apply(ops){
@@ -1026,7 +1026,7 @@ const allowed = v => NAV.some(n=>n[0]===v && n[2]()) || HIDDEN.some(n=>n[0]===v 
 // one chip: "Jawad · Clerk · GAPS"; the name is skipped when it just repeats the role (e.g. "Super Admin")
 function whoLabel(){ const r=ROLES[role()]||role()||"", n=(me().name||me().email||"").trim(); const parts=[];
   const rr=r.replace(/\s*\(.*\)$/,""); if(n && !norm(rr).startsWith(norm(n))) parts.push(n); if(!norm(n).startsWith(norm(rr))) parts.push(rr); if(mySchool()) parts.push(mySchool()); if(!parts.length) parts.push(rr||n); return h(parts.join(" · ")); }
-const homeView = () => role()==="clerk" ? "entry" : role()==="teacher" ? "attend" : role()==="staff"&&me().acc==="mail" ? "mail" : "dash";
+const homeView = () => (typeof launcherFor==="function"&&launcherFor()) ? "portals" : role()==="clerk" ? "entry" : role()==="teacher" ? "attend" : role()==="staff"&&me().acc==="mail" ? "mail" : "dash";
 const VIEWS = {};
 let pendingRegions = new Set();
 
@@ -1063,12 +1063,16 @@ function boot(){ setTimeout(actLogin,1200); setTimeout(()=>{ if(S.user&&role()!=
     <div class="whocol"><div class="who">${DEMO?`<span class="chip demo">DEMO</span>`:""}<button class="btn s" data-act="gotoOpen" title="Go to any page or tab (Ctrl+K)">⚡ Go to</button>${canAI()?`<button class="btn s" data-act="aiOpen" title="Ask the portal a question (AI) — figures only are sent to Google">🤖 Ask</button>`:""}
     <button class="btn s" id="undoBtn" data-act="undoDlg" title="Undo your last change" hidden>↶ Undo</button>
     <button class="btn s" data-act="reload" title="Fetch the latest figures again">⟳ Refresh</button>
+    <button class="btn s" data-act="go" data-id="portals" title="All portals">🏠</button>
     ${role()!=="viewer"?`<div class="umenu"><button class="btn s bell" data-act="bell" title="Notifications">🔔<span class="badge" id="bellN" hidden></span></button><div class="umenu-list notes" id="bellList" hidden></div></div>`:""}
     <div class="umenu"><button class="btn s ubtn" data-act="menuToggle" aria-haspopup="true" aria-expanded="false" title="Your account">☰ <span>${whoLabel()}</span></button>
       <div class="umenu-list" id="umenu" hidden role="menu">
         <div class="umenu-who"><button class="umclose" data-act="menuClose" aria-label="Close menu">✕</button>${h(me().name||"")}<small>${h(ROLES[role()]||"")}${mySchool()?" · "+h(mySchool()):""}</small></div>
         <div class="umsec">Portals</div>
         ${PORTALS.filter(p=>p.show()).map(p=>`<a href="${h(p.url)}" role="menuitem" class="umlink">${p.icon} ${h(p.name)} <span class="mute" style="font-weight:500">↗</span></a>`).join("")||`<div class="mini mute" style="padding:4px 12px">No other portals for your account</div>`}
+        ${role()==="principal"?`<button data-act="go" data-id="logins" role="menuitem">👤 Logins of my staff — flag who left</button>`:""}
+        ${isSA()||["hq","principal","clerk"].includes(role())?`<button data-act="go" data-id="ssetup" role="menuitem">🏫 School Portal — send your present rules</button>`:""}
+        <button data-act="jobCard" role="menuitem">🪪 Job cards (every appointment)</button>
         <div class="umsec">Tools</div>
         ${canAI()?`<button data-act="aiOpen" role="menuitem">🤖 Ask the portal (AI)</button>`:""}
         <button data-act="gotoOpen" role="menuitem">⚡ Go to anything… <span class="mute" style="font-weight:500">Ctrl+K</span></button>
@@ -3382,7 +3386,7 @@ async function apprLoad(){ try{ if(canDecide()) S.apprs=await DB.query("approval
     else if(mySchool()) S.apprs=(await DB.query("approvals","school","==",mySchool())).filter(a=>a.status==="pending"||(a.decidedMs||0)>Date.now()-7*864e5);
     else S.apprs=[]; }catch(e){ S.apprs=S.apprs||[]; } bellPaint?.(); const b=document.querySelector('nav a[href="#approvals"] .badge'); if(S.view==="approvals") fillRegion("apBody",true); else renderNavOnly(); }
 function renderNavOnly(){ const n=$("nav"); if(n&&typeof navHtml==="function") n.innerHTML=navHtml(); }
-const apprPending = () => (S.apprs||[]).filter(a=>a.status==="pending");
+const apprPending = () => (S.apprs||[]).filter(a=>a.status==="pending"&&a.type!=="login");
 setInterval(()=>{ if(S.user&&!S.user.pending&&role()!=="viewer") apprLoad(); },120e3);
 
 /* a clerk's request */
@@ -3430,7 +3434,7 @@ VIEWS.approvals = {
       <p class="hint" style="margin-top:0">${dec?`Tick requests (or the box in the heading for all), then <b>Approve</b>, <b>Return for correction</b> or <b>Reject</b>. ${role()==="hq"?"The DQ Office writes a reason for every decision; the clerk sees it.":"As Super Admin a reason is optional."}`:"Changes to the main details (Adm No, name, class, section, gender, category), class changes, record verification and incoming transfers wait here until the DQ Office or Super Admin decides. The decision and its reason appear here and in the 🔔 bell."}</p>
       <div class="scroll" id="apBody"></div></div><div id="apDc"></div>`; },
   regions:{ apBody(){ if(S.apprs===null){ apprLoad(); return `<p class="mute">Loading…</p>`; } const p=S.params, dec=canDecide();
-    const R=(S.apprs||[]).filter(a=>(!p.apSch||a.school===p.apSch)&&(!p.apT||a.type===p.apT)).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||(a.atMs||0)-(b.atMs||0));
+    const R=(S.apprs||[]).filter(a=>a.type!=="login"&&(!p.apSch||a.school===p.apSch)&&(!p.apT||a.type===p.apT)).sort((a,b)=>(a.status==="pending"?0:1)-(b.status==="pending"?0:1)||(a.atMs||0)-(b.atMs||0));
     if(!R.length) return `<div class="empty">${dec?"Nothing waiting for a decision. ✓":"No requests in the last 7 days."}</div>`;
     let det=a=> a.type==="field"?(a.changes||[]).map(c=>`<b>${h(c.l)}</b>: ${h(c.from||"—")} → <b>${h(c.to)}</b>`).join("<br>")
       : a.type==="class"?`${h(a.cl)}-${h(a.sec)} → <b>${h(a.toCl)}-${h(a.toSec)}</b>${a.date?` from ${fmtD(Date.parse(a.date+"T12:00"))}`:""}`
@@ -4443,9 +4447,9 @@ Object.assign(EXTRA_ACT,{
 });
 
 /* ---------- 📘 user guide for each kind of account (PDFs kept next to the portal in the "guides" folder) ---------- */
-const GUIDES={superadmin:["guide-superadmin.pdf","Super Admin — master guide"],hq:["guide-dq-office.pdf","DQ Office guide"],clerk:["guide-clerk.pdf","School clerks' guide"],viewer:["guide-view-only.pdf","View-only guide"],teacher:["guide-class-teacher.pdf","Class teachers' guide"]};
+const GUIDES={superadmin:["guide-superadmin.pdf","Super Admin — master guide"],hq:["guide-dq-office.pdf","DQ Office guide"],clerk:["guide-clerk.pdf","School clerks' guide"],viewer:["guide-view-only.pdf","View-only guide"],teacher:["guide-class-teacher.pdf","Class teachers' guide"],rd:["guide-regional-director.pdf","Regional Director's guide"]};
 const guideFor = r => GUIDES[r] || GUIDES.viewer;
-Object.assign(EXTRA_ACT,{ guide: async el => { const r=el?.dataset?.r || role(), [f,l]=guideFor(r), url="guides/"+f, link=(ST().guideLinks||{})[r==="principal"?"viewer":r];
+Object.assign(EXTRA_ACT,{ guide: async el => { const r=el?.dataset?.r || (me().hrRole==="rd"?"rd":role()), [f,l]=guideFor(r), url="guides/"+f, link=(ST().guideLinks||{})[r==="principal"?"viewer":r];
   if(!link && location.protocol.startsWith("http")){ let ok=true; try{ const x=await fetch(url,{method:"HEAD",cache:"no-store"}); ok=x.ok; }catch(e){ ok=false; }
     if(!ok){ const full=new URL(url,location.href).href; modal(`<h3>📘 ${h(l)} — file not found</h3><p>The portal looked for the guide here:</p><p><code style="word-break:break-all">${h(full)}</code></p>${isSA()?`<p><b>To fix:</b> on GitHub, open the repository <b>apei-strength</b> (the same place as <code>index.html</code>) → <b>Add file → Upload files</b> → drag the 4 PDF files in, and in the box above the file list type the folder <code>guides/</code>… or simply create a folder named exactly <b>guides</b> (small letters) and upload into it. The file names must be exactly:<br><code>guide-superadmin.pdf · guide-dq-office.pdf · guide-clerk.pdf · guide-view-only.pdf</code>. GitHub Pages needs 1–2 minutes to publish them.</p>`:`<p>Please tell the Super Admin.</p>`}<div class="row"><button class="btn" data-act="closeModal">Close</button></div>`); return; } }
   modal(`<div class="ph"><h3 style="margin:0">📘 ${h(l)}</h3><div class="pills">${isSA()?Object.entries(GUIDES).map(([k,[,n]])=>`<button class="pill ${k===(GUIDES[r]?r:"viewer")?"on":""}" data-act="guide" data-r="${k}">${h(n.split(" —")[0].replace(" guide",""))}</button>`).join(""):""}
@@ -5567,6 +5571,116 @@ async function prPrevSave(){ const P=PRV, r=(S.prAll||[]).find(x=>x.id===P.id); 
   r.cut=cut; audit("Print/download — parts left out",`${r.byName} (${r.school}): ${r.title} — ${prCutTxt(cut)||"everything given"}`); closeModal(); PRV=null; toast(prCutOn(cut)?`Saved: ${prCutTxt(cut)}. Now press ✓ Allow.`:"Saved: everything will be given."); fillRegion("lgRows",true); try{ inboxPaint?.(); }catch(e){} }
 Object.assign(EXTRA_ACT,{ prPrev: el => prPrevOpen(el.dataset.id), prvView: el => { PRV.view=el.dataset.id; prPrevPaint(); }, prvReset: () => { PRV.c.clear(); PRV.r.clear(); prPrevPaint(); }, prvSave: () => prPrevSave() });
 { const o=prGate; prGate=async function(kind,info){ const g=await o(kind,info); if(g&&g!==true&&prCutOn(g.cut)) setTimeout(()=>toast(`Approved with some parts left out by ${g.cutBy||g.decByName||"the approver"}: ${prCutTxt(g.cut)}.`),400); return g; }; }
+
+/* =====================================================================
+   v4.71 — 🛡 COMPLETE BACKUP & RESTORE (both portals, one file)
+   Every collection of the Strength Portal and the Staff Portal is written to one JSON file on this computer.
+   Restore puts back the collections you tick; before writing, a backup of the present state is downloaded,
+   and the database opens a 45-minute restore window (settings/app.restoreOpenUntil) — outside it the normal rules apply.
+   ===================================================================== */
+const FB_COLS = ["settings","schools","strength","users","transactions","transfers","waiting","students","stuIdx","snapshots","sessions","daily","bankStr",
+  "approvals","printReq","trash","edits","requests","tfrapps","promoIn","tests","yoy","dcare","dcReq","feeRet","feePay","feeSlip","att","attLog",
+  "msgs","annResp","audit","activity","uploads","docLog","heroImg","forms","signups","guestPasses","guests","saChk",
+  "staff","staffCfg","staffPosts","staffCount","staffAppr","staffLeave","staffEdits",
+  "hrApplicants","hrVac","hrInt","hrAssess","hrCases","hrRemarks","hrReq","hrDoc","hrPublic","hrTrain","hrKpi","hrAcr","pub","schoolSetup","staffCert"];
+const FB_HEAVY = ["photos","stuDocs","staffDocs","hrBlob","hrPubBlob","ssFile"];      // pictures of students / documents — large, optional
+const FB_LAST = ["settings","users"];                    // restored last (settings holds the restore window)
+const fbOut = v => v==null ? v : typeof v.toMillis==="function" ? {__ts:v.toMillis()} : Array.isArray(v) ? v.map(fbOut) : typeof v==="object" ? Object.fromEntries(Object.entries(v).map(([k,x])=>[k,fbOut(x)])) : v;
+const fbIn = v => v==null ? v : Array.isArray(v) ? v.map(fbIn) : typeof v==="object" ? ("__ts" in v && Object.keys(v).length===1 ? DB.tsFrom(v.__ts) : Object.fromEntries(Object.entries(v).map(([k,x])=>[k,fbIn(x)]))) : v;
+async function fbRead(col){ if(DB.allRaw) return DB.allRaw(col); return (await DB.allDocs(col)).map(d=>{ const {id,...x}=d; return [id,x]; }); }
+async function fullBackup(heavy, quietName){ if(!isSA()) return null; const cols=[...FB_COLS,...(heavy?FB_HEAVY:[])], out={}, counts={}, skipped=[]; let i=0;
+  for(const c of cols){ i++; SYNC.prog=`Backup ${i} of ${cols.length}`; syncPaint?.(); try{ const R=await fbRead(c); out[c]=Object.fromEntries(R.map(([id,x])=>[id,fbOut(x)])); counts[c]=R.length; }catch(e){ skipped.push(c+": "+(e.code||e.message)); } }
+  SYNC.prog=""; syncPaint?.();
+  const now=Date.now(), file={app:"APEIs Portals (Strength + Staff)",kind:"complete",v:1,atMs:now,at:fmtDT(now),by:me().name||"",project:(typeof FIREBASE_CONFIG!=="undefined"&&FIREBASE_CONFIG?.projectId)||"demo",heavy:!!heavy,counts,skipped,cols:out};
+  const blob=new Blob([JSON.stringify(file)],{type:"application/json"}), a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  a.download=quietName||`APEIs_COMPLETE_backup_${isoDay(now)}_${String(new Date(now).getHours()).padStart(2,"0")}${String(new Date(now).getMinutes()).padStart(2,"0")}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  const tot=Object.values(counts).reduce((x,y)=>x+y,0), mb=(blob.size/1048576).toFixed(1);
+  try{ await DB.apply({set:[{col:"settings",id:"app",data:{lastFullBak:{ms:now,by:me().name||"",n:tot,mb:+mb,heavy:!!heavy}},merge:true}],upd:[],inc:[],noIdx:true,noUndo:true},true); }catch(e){}
+  audit("Complete backup downloaded",`${nf(tot)} records in ${Object.keys(counts).length} collections, ${mb} MB${heavy?", with photos & documents":""}${skipped.length?"; skipped: "+skipped.join(", "):""}`);
+  return {tot,mb,skipped,blob}; }
+const fbAgo = () => { const L=ST().lastFullBak; if(!L?.ms) return null; return Math.floor((Date.now()-L.ms)/864e5); };
+function fullBakHtml(){ const L=ST().lastFullBak, d=fbAgo();
+  return `<div class="panel" style="border:2px solid ${d===null||d>7?"#b91c1c":"#15803d"}"><h2>🛡 Complete backup — both portals, one file</h2>
+   <p style="margin-top:0">${L?.ms?`Last complete backup: <b>${h(fmtDT(L.ms))}</b> by ${h(L.by||"")} — ${nf(L.n||0)} records, ${L.mb||"?"} MB${L.heavy?", with photos":""} <span class="tag ${d>7?"t-out":"t-in"}">${d===0?"today":d+" day"+(d>1?"s":"")+" ago"}</span>`:`<b style="color:#b91c1c">No complete backup has been taken yet.</b>`}</p>
+   <p class="hint">Everything in the Strength Portal <b>and</b> the Staff Portal — schools, strength, every entry in the Log, student records, staff records, users, approvals, messages, guest records, settings… — in one file saved on this computer. Keep the file safe (it holds personal data): a USB drive or your own Google Drive.</p>
+   <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:6px"><button class="btn p" data-act="fbGo">⬇ Download complete backup</button><label class="ck"><input type="checkbox" id="fbHeavy"> include students' photos &amp; documents (much larger file)</label></div>
+   <h3 style="margin:14px 0 4px">Restore from a backup file</h3><p class="hint" style="margin-top:0">Choose a complete backup file. You will see what is in it and tick what to put back — nothing changes before you confirm, and the present state is downloaded first.</p>
+   <label class="btn">📂 Choose backup file… <input type="file" accept=".json,application/json" data-chg="fbFile" hidden></label>
+   <details style="margin-top:12px"><summary><b>If you ever lose access</b></summary><ul class="mini" style="margin:6px 0 0 18px;line-height:1.6">
+     <li>Your data is not on this computer: it lives in your own Google <b>Firebase</b> project <b>${h((typeof FIREBASE_CONFIG!=="undefined"&&FIREBASE_CONFIG?.projectId)||"")}</b>, owned by your Google account. The website itself is on <b>GitHub</b>. Losing a computer or phone loses nothing.</li>
+     <li><b>Forgot the portal password:</b> sign in at console.firebase.google.com with your Google account → Authentication → Users → reset it. A second Super Admin login (Setup → Users) gives another way in.</li>
+     <li><b>Lost the Google account:</b> keep its recovery phone and e-mail up to date, and add one trusted official Google account as a second <b>Owner</b> of the Firebase project (Firebase → ⚙ Project settings → Users and permissions → Add member → Owner).</li>
+     <li><b>Worst case:</b> with this backup file, the source zip I give you with every version and a new Firebase project, everything can be rebuilt exactly — restore the file here.</li></ul></details>
+   <p class="hint" style="margin-top:8px">The old Excel / JSON backups of the Strength Portal stay below.</p></div>`; }
+{ const o=SETUP.data; SETUP.data=function(){ return fullBakHtml()+o.apply(this,arguments).replace('<h2>Backup</h2><p>Download everything','<h2>Backup — Strength Portal only (older)</h2><p>Download'); }; }
+
+/* restore */
+let FBR=null;
+async function fbFile(el){ const f=el.files?.[0]; el.value=""; if(!f||!isSA()) return; let J; try{ J=JSON.parse(await f.text()); }catch(e){ return toast("This is not a backup file (could not read it).",true); }
+  if(J?.kind!=="complete"||!J.cols) return toast("This is not a complete backup file. Use one made with “Download complete backup”.",true);
+  FBR={J,name:f.name}; const now={}; toast("Counting what is in the database now…");
+  for(const c of Object.keys(J.cols)){ try{ now[c]=(await fbRead(c)).length; }catch(e){ now[c]="?"; } } FBR.now=now; fbDlg(); }
+function fbDlg(){ const {J,name,now}=FBR, C=Object.keys(J.cols).sort((a,b)=>FB_COLS.indexOf(a)-FB_COLS.indexOf(b));
+  modal(`<h3>⏪ Restore from “${h(name)}”</h3><p class="hint" style="margin-top:0">Made <b>${h(J.at||fmtDT(J.atMs))}</b> by ${h(J.by||"")} · project ${h(J.project||"")}${J.project&&typeof FIREBASE_CONFIG!=="undefined"&&FIREBASE_CONFIG?.projectId&&J.project!==FIREBASE_CONFIG.projectId?` <b style="color:#b91c1c">(a different project — restoring copies it into this one)</b>`:""}${J.skipped?.length?`<br>Not in the file: ${h(J.skipped.join("; "))}`:""}</p>
+    <div class="pills" style="gap:6px;margin:4px 0"><button class="pill" data-act="fbTick" data-id="all">Tick all</button><button class="pill" data-act="fbTick" data-id="none">Untick all</button><button class="pill" data-act="fbTick" data-id="stu">Only student records</button><button class="pill" data-act="fbTick" data-id="staff">Only Staff Portal</button></div>
+    <div class="scroll" style="max-height:44vh"><table><tr><th></th><th>What</th><th class="n">In the file</th><th class="n">Now</th></tr>${C.map(c=>`<tr><td><input type="checkbox" data-fbc="${h(c)}" ${["users","settings"].includes(c)?"":"checked"}></td><td><b>${h(c)}</b>${c==="users"?` <span class="mini mute">accounts &amp; roles</span>`:c==="settings"?` <span class="mini mute">all Setup choices</span>`:""}</td><td class="n">${nf(Object.keys(J.cols[c]).length)}</td><td class="n">${typeof now[c]==="number"?nf(now[c]):"?"}</td></tr>`).join("")}</table></div>
+    <div class="f" style="margin-top:8px"><label>How</label><label class="ck"><input type="radio" name="fbMode" value="put" checked> Put back the records in the file — records made since stay</label><label class="ck"><input type="radio" name="fbMode" value="exact"> Make it exactly as in the file — records made since are deleted</label></div>
+    <div class="note">Before anything is written, a complete backup of the present state is downloaded to this computer, so this restore can itself be undone.</div>
+    <div class="f"><label for="fbOk">Type <b>RESTORE</b> to confirm</label><input id="fbOk" autocomplete="off"></div>
+    <div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn r" data-act="fbRun">Restore the ticked</button></div>`,"wide"); }
+async function fbRun(){ if(!isSA()||!FBR) return; if(($("#fbOk").value||"").trim().toUpperCase()!=="RESTORE") return toast("Type RESTORE to confirm.",true);
+  const cols=[...document.querySelectorAll("[data-fbc]")].filter(x=>x.checked).map(x=>x.dataset.fbc).sort((a,b)=>FB_LAST.indexOf(a)-FB_LAST.indexOf(b)); if(!cols.length) return toast("Tick what to restore.",true);
+  const exact=document.querySelector("[name=fbMode]:checked")?.value==="exact", J=FBR.J; closeModal();
+  toast("1 / 3 — downloading the present state first…"); const pre=await fullBackup(!!J.heavy); if(!pre) return toast("Stopped: the safety backup could not be made.",true);
+  try{ await DB.apply({set:[{col:"settings",id:"app",data:{restoreOpenUntil:Date.now()+45*60e3},merge:true}],upd:[],inc:[],noIdx:true,noUndo:true},true); }catch(e){ return toast("Stopped: could not open the restore window — "+e.message,true); }
+  let done=0, del=0; const bad=[];
+  for(const c of cols){ SYNC.prog=`Restoring ${c}`; syncPaint?.(); try{ const ops=opsNew(); ops.noIdx=true; ops.noUndo=true; ops.noChk=true; const F=J.cols[c]||{};
+      for(const [id,x] of Object.entries(F)){ const d=fbIn(x); if(c==="settings"&&id==="app") d.restoreOpenUntil=Date.now()+5*60e3; ops.set.push({col:c,id,data:d}); }
+      if(exact){ const ids=new Set(Object.keys(F)); ops.del=(await fbRead(c)).filter(([id])=>!ids.has(id)).map(([id])=>({col:c,id})); del+=ops.del.length; }
+      await DB.apply(ops,true); done+=ops.set.length; }catch(e){ bad.push(c+": "+(e.code||e.message)); } }
+  try{ await DB.apply({set:[{col:"settings",id:"app",data:{restoreOpenUntil:0},merge:true}],upd:[],inc:[],noIdx:true,noUndo:true},true); }catch(e){}
+  SYNC.prog=""; syncPaint?.(); audit("Restored from a complete backup",`${FBR.name}: ${cols.join(", ")} — ${nf(done)} records${exact?`, ${nf(del)} deleted`:""}${bad.length?"; failed: "+bad.join("; "):""}`);
+  FBR=null; modal(`<h3>${bad.length?"⚠ Restore finished with problems":"✓ Restore finished"}</h3><p>${nf(done)} records put back${exact?`, ${nf(del)} records deleted`:""}.</p>${bad.length?`<p class="note">Not restored: ${h(bad.join("; "))}</p>`:""}<p class="hint">The state before the restore was downloaded as a backup file. Press Reload so every screen reads the restored data.</p><div class="row"><button class="btn p" onclick="location.reload()">Reload now</button></div>`); }
+Object.assign(EXTRA_ACT,{ fbGo: async () => { const hv=!!$("#fbHeavy")?.checked; toast("Preparing the complete backup… keep this page open."); const r=await fullBackup(hv); if(r) toast(`Complete backup downloaded: ${nf(r.tot)} records, ${r.mb} MB${r.skipped.length?` (${r.skipped.length} could not be read)`:""}.`,!!r.skipped.length); try{ fillRegion("stBody",true); }catch(e){} },
+  fbRun: () => fbRun(), fbTick: el => { const m=el.dataset.id, S0=new Set(["students","stuIdx","photos","stuDocs","forms","trash"]); for(const x of document.querySelectorAll("[data-fbc]")){ const c=x.dataset.fbc; x.checked = m==="all"?true : m==="none"?false : m==="stu"?S0.has(c) : c.startsWith("staff"); } } });
+Object.assign(EXTRA_CHG,{ fbFile: el => fbFile(el) });
+
+/* a reminder for the Super Admin when the last complete backup is more than 7 days old */
+setTimeout(function fbRemind(){ try{ if(!DEMO&&S.user&&isSA()&&!sessionStorage.getItem("fbLater")){ const d=fbAgo(); if((d===null||d>7)&&!document.getElementById("fbBar")){ const b=document.createElement("div"); b.id="fbBar"; b.className="note"; b.style.cssText="position:fixed;left:12px;bottom:12px;z-index:900;max-width:420px;box-shadow:0 6px 20px rgba(0,0,0,.18);border-color:#b91c1c;background:#fff7ed";
+      b.innerHTML=`🛡 <b>${d===null?"No complete backup yet.":`Last complete backup ${d} days ago.`}</b> Keep a copy of all your data on this computer.<div class="row" style="justify-content:flex-start;gap:6px;margin-top:6px"><button class="btn s p" id="fbBarGo">Download now</button><button class="btn s" id="fbBarLater">Later</button></div>`;
+      document.body.appendChild(b); b.querySelector("#fbBarGo").onclick=async()=>{ b.remove(); toast("Preparing the complete backup…"); const r=await fullBackup(false); if(r) toast(`Complete backup downloaded: ${nf(r.tot)} records, ${r.mb} MB.`); };
+      b.querySelector("#fbBarLater").onclick=()=>{ b.remove(); try{ sessionStorage.setItem("fbLater","1"); }catch(e){} }; } } }catch(e){} setTimeout(fbRemind,10*60e3); },15000);
+
+/* =====================================================================
+   v4.74 — 🏠 Portals home (after sign-in, every portal you may open) · 🔌 SA switches each portal off / on
+   ===================================================================== */
+PORTALS.push(
+  {k:"hr", name:"HR & Talent", icon:"🧑‍💼", url:"staff/#hr", show:()=>isSA()||role()==="hq"||role()==="principal"||role()==="clerk"||["rd","da","coord"].includes(me().hrRole)},
+  {k:"apply", name:"Online applications page", icon:"🌐", url:"apply/", show:()=>isSA()});
+const PT = [
+  {k:"strength", name:"Strength Portal", icon:"🏫", desc:"Strength, students, admissions, attendance, fees, reports", go:"dash", show:()=>true},
+  {k:"staff", name:"Staff Portal", icon:"👥", desc:"Teaching, admin & ancillary staff, sanctioned posts, leave", url:"staff/", show:()=>PORTALS[0].show()},
+  {k:"hr", name:"HR & Talent", icon:"🧑‍💼", desc:"CV bank, vacancies, interviews, assessments, cases, ACRs", url:"staff/#hr", show:()=>PORTALS.find(p=>p.k==="hr").show()},
+  {k:"apply", name:"Online applications", icon:"🌐", desc:"The public page where applicants send their CVs", url:"apply/", show:()=>isSA()} ];
+const portalOff = k => !!(ST().portals?.[k]?.off);
+const LAUNCH_DEF = ["superadmin","hq","viewer","principal"];
+function launcherFor(){ if(!S.user) return false; const L=ST().launcher||LAUNCH_DEF; return (L.includes(role())||(me().hrRole&&L.includes("hr")))&&PT.filter(p=>p.show()).length>1; }
+VIEWS.portals = { shell:()=>{ const P=PT.filter(p=>p.show());
+  return `<div class="panel"><h2 style="margin:0 0 4px">🏠 ${h(ST().org||"APEIs")} — portals</h2><p class="hint" style="margin-top:0">Choose where to go. You can switch at any time from <b>🏠</b> at the top, or from ☰ → Portals.</p>
+   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">${P.map(p=>{ const off=portalOff(p.k)&&p.k!=="strength";
+     return `<a class="card" style="display:block;text-decoration:none;color:inherit;padding:16px;border-radius:14px;${off?"opacity:.6":""}" ${p.go?`href="#${p.go}"`:`href="${h(p.url)}"`}><div style="font-size:34px">${p.icon}</div><div style="font-size:18px;font-weight:800;margin:6px 0 2px">${h(p.name)}</div><div class="mini mute">${h(p.desc)}</div>${off?`<div class="tag t-out" style="margin-top:6px">${isSA()?"switched off for others":"closed for maintenance"}</div>`:""}</a>`; }).join("")}</div>
+   ${isSA()?`<p class="mini" style="margin-top:10px">Who sees this page first after signing in, and each portal's on / off switch: <a href="#setup" data-act="setupTab" data-id="users">Setup → Users → 🔌 Portals</a>.</p>`:""}</div>`; } };
+HIDDEN.push(["portals",()=>true]);
+function portalsPanel(){ const P=ST().portals||{}, L=ST().launcher||LAUNCH_DEF, row=(k,name,note)=>`<tr><td><b>${h(name)}</b><br><span class="mini mute">${h(note)}</span></td><td><label class="ck"><input type="checkbox" data-pon="${k}" ${P[k]?.off?"":"checked"}> on</label></td><td><input class="in" data-pmsg="${k}" value="${h(P[k]?.msg||"")}" placeholder="Message shown while off (optional)"></td></tr>`;
+  return `<div class="panel" id="portalsPanel"><h2>🔌 Portals — on / off, and the portals page</h2><p class="hint" style="margin-top:0">Switch a portal off while you make big changes to it; the others stay live. You (Super Admin) can still open it. <b>The database keeps the switch too</b> (v4.76): while the Staff Portal or HR &amp; Talent is off, nobody except you can read or change its records by any route, and guests' Staff Portal QR codes stop working until you switch it on again. The online applications page is likewise refused by the database while it is off. The Strength Portal itself is locked with 🔒 Access &amp; maintenance above.</p>
+   <table><tr><th>Portal</th><th>Live</th><th>Message</th></tr>${row("staff","Staff Portal","the whole Staff Portal, including HR")}${row("hr","HR & Talent","only the HR & Talent tab of the Staff Portal")}${row("apply","Online applications page","the public page; same switch as HR setup → Online applications")}</table>
+   <h3>Show the 🏠 portals page first after signing in, for:</h3><div class="pills">${[["superadmin","Super Admin"],["hq","DQ Office"],["viewer","Viewers / Directors"],["principal","Principals"],["clerk","Clerks"],["teacher","Class teachers"],["hr","Anyone with an HR role"]].map(([k,l])=>`<label class="ck"><input type="checkbox" data-pl="${k}" ${L.includes(k)?"checked":""}> ${l}</label>`).join("")}</div>
+   <div class="row" style="justify-content:flex-start"><button class="btn p" data-act="portalsSave">Save</button></div></div>`; }
+{ const o=accessPanel; accessPanel=function(){ return o.apply(this,arguments)+portalsPanel(); }; }
+Object.assign(EXTRA_ACT,{ portalsSave: async () => { if(!isSA()) return; const P={}; for(const el of document.querySelectorAll("[data-pon]")){ const k=el.dataset.pon; P[k]={off:!el.checked,msg:document.querySelector(`[data-pmsg="${k}"]`).value.trim(),...(!el.checked?{atMs:Date.now()}:{})}; }
+  const L=[...document.querySelectorAll("[data-pl]")].filter(x=>x.checked).map(x=>x.dataset.pl);
+  await saveSettings({portals:P,launcher:L},"Saved."); try{ await DB.apply({set:[{col:"pub",id:"apply",data:{on:!P.apply.off},merge:true}],upd:[],inc:[],noIdx:true,noUndo:true},true); }catch(e){}
+  audit("Portals switched",Object.entries(P).map(([k,v])=>`${k}: ${v.off?"OFF":"on"}`).join(", ")); } });
 
 /* =====================================================================
    v4.43 — 📨 Messages · 👥 bulk accounts · first sign-in · 🎫 offers by section · ⚡ Go to anything · ⚙ lists & rules
@@ -6959,7 +7073,7 @@ Object.assign(EXTRA_CHG,{ revTickSch: el => { if(el.value) revTick(t=>t.school==
    ===================================================================== */
 const inboxOn = () => canDecide();
 const prN = () => prCanDecide() ? (S.prAll||[]).filter(r=>r.status==="pending").length : 0;
-const INBOX = () => [["ent","📝 Entries",reviewCount()],["stu","🎓 Student records",apprPending().length],["dc","🧸 Day care",dcPending().length],...(prCanDecide()?[["pr","🖨 Prints & downloads",prN()]]:[])];
+const INBOX = () => [["ent","📝 Entries",reviewCount()],["stu","🎓 Student records",apprPending().length],["dc","🧸 Day care",dcPending().length],...(prCanDecide()?[["pr","🖨 Prints & downloads",prN()]]:[]),...((isSA()||role()==="hq")&&typeof lgPending==="function"?[["lg","👤 Logins",lgPending().length]]:[])];
 const inboxTotal = () => INBOX().reduce((a,x)=>a+x[2],0);
 const inboxTab = () => { const T=INBOX(), p=S.params.at; return T.some(x=>x[0]===p) ? p : (T.find(x=>x[2])||T[0])[0]; };
 const inboxTabsHtml = at => `<div class="subtabs" id="inboxTabs">${INBOX().map(([k,l,n])=>`<button class="pill ${at===k?"on":""}" data-act="setP" data-p="at=${k}">${l}${n?` <span class="badge" style="background:#b91c1c">${nf(n)}</span>`:""}</button>`).join("")}<span class="mini mute" style="margin-left:auto">Everything waiting for your decision, in one place. Decided items stay in the Log.</span></div>`;
@@ -7100,6 +7214,103 @@ Object.assign(EXTRA_ACT,{ ncTxApply:()=>ncTxApply(), ncTxReload:()=>{ S.ncTx=nul
 { const o=SETUP.actions; SETUP.actions=function(){ const R=entryReq(); return `<div class="panel"><h2>Required on every entry</h2><p class="hint">An entry (Entry form, Excel import, admission from the waiting list) cannot be saved until these are filled. Name, Class – Section, gender and Adm / Reg No are always required.</p>
    <div class="pills" style="gap:10px">${Object.entries(ENTRY_REQ_L).map(([k,[l,w]])=>`<label class="ck"><input type="checkbox" data-chg="entryReq" data-k="${k}" ${R[k]?"checked":""} ${isSA()?"":"disabled"}> ${h(l)} <span class="mute mini">(${w})</span></label>`).join("")}</div></div>`+o.apply(this,arguments); }; }
 Object.assign(EXTRA_CHG,{ entryReq: el => { if(!isSA()) return; saveSettings({entryReq:{...entryReq(),[el.dataset.k]:el.checked}},`${ENTRY_REQ_L[el.dataset.k][0]}: ${el.checked?"required":"not required"}.`); } });
+
+/* =====================================================================
+   v4.75 — 🚩 Principals / section heads flag the login of anyone who leaves or moves (and may switch it off at once);
+   the request waits in Approvals → 👤 Logins for the Super Admin / DQ Office, who create the replacement logins in bulk
+   (the new person completes his details at first sign-in, as with bulk accounts; the old history moves to him).
+   ===================================================================== */
+const lgMay = () => role()==="principal";
+const LG_WHY = ["Left the school","Transferred / posted out","Retired","Long leave","Changed post","Other"];
+async function lgUsers(){ try{ S.lgU=(await DB.queryW("users",[["school","==",me().school]])).filter(u=>u.uid!==me().uid&&u.role!=="superadmin"&&u.role!=="hq"&&!u.replacedBy); }catch(e){ S.lgU=[]; } }
+async function lgReqLoad(){ try{ S.lgReq = (isSA()||role()==="hq") ? await DB.queryW("approvals",[["type","==","login"]]) : lgMay() ? (await DB.queryW("approvals",[["school","==",me().school]])).filter(a=>a.type==="login") : []; }catch(e){ S.lgReq=[]; } }
+const lgPending = () => (S.lgReq||[]).filter(a=>a.status==="pending");
+VIEWS.logins = { shell:()=>{ if(S.lgU===undefined&&lgMay()){ S.lgU=null; lgUsers().then(()=>renderView()); } if(S.lgReq===undefined){ S.lgReq=null; lgReqLoad().then(()=>renderView()); }
+  const wing=wingOfUser?.(me())||"", U=(S.lgU||[]).filter(u=>!wing||!["teacher","staff"].includes(u.role)||!wingOfUser||wingOfUser(u)===wing||!wingOfUser(u)), mine=lgPending().filter(a=>a.school===me().school);
+  return `<div class="panel"><div class="ph"><h2>👤 Logins of ${h(me().school||"")}${wing?" — "+h(wing):""}</h2></div><p class="hint" style="margin-top:0">When a teacher or staff member leaves, is posted out or changes post, flag the login here <b>the same day</b>. Tick <b>switch off now</b> so nobody can use it; the Super Admin / DQ Office then make the login for the person who replaces him — the entries and history of the old login move to the new one.</p>
+   ${S.lgU===null?`<p class="mute">Loading…</p>`:`<div class="pills" style="gap:6px;margin-bottom:6px"><button class="btn s r" data-act="lgFlag">🚩 Flag the ticked for replacement</button></div><div class="scroll"><table><tr><th><input type="checkbox" data-lgall></th><th>Name</th><th>Role</th><th>Post / class</th><th>Status</th></tr>${U.sort((a,b)=>String(a.name).localeCompare(b.name)).map(u=>{ const f=mine.find(a=>a.uid===u.uid); return `<tr><td>${f?"":`<input type="checkbox" data-lg="${h(u.uid)}">`}</td><td><b>${h(u.name||u.email)}</b><br><span class="mini mute">${h(u.email||"")}</span></td><td>${h(ROLES[u.role]||u.role)}</td><td class="mini">${h([u.appt,u.tcl&&(u.tcl+"-"+(u.tsec||"")),u.wing].filter(Boolean).join(" · "))}</td><td>${f?`<span class="tag t-mid">flagged ${h(fmtD(f.atMs))}</span>`:u.active===false?`<span class="tag t-out">switched off</span>`:`<span class="tag t-in">active</span>`}</td></tr>`; }).join("")}</table></div>`}
+   ${mine.length?`<h3>Waiting for the Super Admin / DQ Office (${mine.length})</h3><p class="mini">${mine.map(a=>`${h(a.name)} — ${h(a.reason)}${a.newName?` → <b>${h(a.newName)}</b>`:""}`).join("<br>")}</p>`:""}</div>`; } };
+HIDDEN.push(["logins",()=>lgMay()]);
+function lgFlagDlg(ids){ const U=(S.lgU||[]).filter(u=>ids.includes(u.uid));
+  modal(`<h3>🚩 Flag ${U.length} login${U.length>1?"s":""} for replacement</h3><div class="grid"><div class="f"><label>Reason</label><select id="lgW">${LG_WHY.map(x=>`<option>${x}</option>`).join("")}</select></div><div class="f"><label>From (date)</label><input type="date" id="lgD" value="${isoDay(Date.now())}"></div></div>
+   <label class="ck"><input type="checkbox" id="lgOff" checked> Switch ${U.length>1?"these logins":"the login"} off now</label>
+   <h4>Who replaces ${U.length>1?"them":"him / her"}? <span class="mini mute">(leave blank if not known yet)</span></h4><table><tr><th>Leaving</th><th>New person's name</th><th>Mobile</th></tr>${U.map(u=>`<tr><td>${h(u.name)}<br><span class="mini mute">${h(u.appt||ROLES[u.role]||"")}${u.tcl?" · "+h(u.tcl+"-"+(u.tsec||"")):""}</span></td><td><input class="in" data-lgn="${h(u.uid)}"></td><td><input class="in" data-lgm="${h(u.uid)}" style="width:140px"></td></tr>`).join("")}</table>
+   <div class="f"><label>Remarks</label><input id="lgR"></div><div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn r" data-act="lgSend" data-ids="${h(ids.join(","))}">Send</button></div>`,"wide"); }
+async function lgSend(ids){ const ops=opsNew(), now=Date.now(), off=$("#lgOff").checked, why=$("#lgW").value;
+  for(const uid of ids){ const u=S.lgU.find(x=>x.uid===uid); if(!u) continue;
+    ops.set.push({col:"approvals",id:newId(),data:{type:"login",status:"pending",school:u.school,uid,name:u.name||u.email||"",role:u.role,appt:u.appt||"",wing:u.wing||"",tcl:u.tcl||"",tsec:u.tsec||"",email:u.email||"",reason:why,from:$("#lgD").value,restricted:off,newName:document.querySelector(`[data-lgn="${uid}"]`).value.trim(),newMobile:document.querySelector(`[data-lgm="${uid}"]`).value.trim(),remarks:$("#lgR").value.trim(),by:me().uid,byName:me().name||"",atMs:now,at:TS}});
+    if(off) ops.upd.push({col:"users",id:uid,data:{active:false,flagLeave:why,flagBy:me().name||"",flagMs:now}}); }
+  ops.noIdx=true; try{ await DB.apply(ops); }catch(e){ return toast("Not sent — "+e.message,true); } closeModal(); audit("Logins flagged for replacement",`${ids.length}: ${why}${off?" — switched off":""}`); toast(`Sent to the Super Admin / DQ Office${off?"; the login"+(ids.length>1?"s are":" is")+" switched off":""}.`); S.lgU=undefined; S.lgReq=undefined; renderView(); }
+/* Approvals → 👤 Logins (Super Admin, DQ Office) */
+function lgInbox(){ if(S.lgReq===undefined){ S.lgReq=null; lgReqLoad().then(()=>renderView()); } const P=lgPending().sort((a,b)=>a.school.localeCompare(b.school)||a.atMs-b.atMs);
+  return `<div class="panel"><div class="ph"><h2>👤 Logins to replace (${P.length})</h2></div><p class="hint" style="margin-top:0">Flagged by principals / section heads. <b>Create replacement logins</b> makes a new login for each ticked one (username + password to hand over); the new person fills his own details at first sign-in, and the entries and history of the old login move to the new one. You can change the new name or username before creating.</p>
+   ${S.lgReq===null?`<p class="mute">Loading…</p>`:P.length?`<div class="pills" style="gap:6px;margin-bottom:6px"><button class="btn s p" data-act="lgMake">✓ Create replacement logins for the ticked</button><button class="btn s" data-act="lgOffOnly">Switch off only (no replacement)</button><button class="btn s r" data-act="lgReject">↩ Reject — switch the login back on</button></div>
+   <div class="scroll"><table><tr><th><input type="checkbox" data-lgiall></th><th>School</th><th>Leaving</th><th>Reason</th><th>Flagged by</th><th>New person</th><th>New username</th></tr>${P.map(a=>`<tr><td><input type="checkbox" data-lgi="${h(a.id)}"></td><td>${h(a.school)}</td><td><b>${h(a.name)}</b><br><span class="mini mute">${h(ROLES[a.role]||a.role)} ${h(a.appt||"")}${a.tcl?" · "+h(a.tcl+"-"+(a.tsec||"")):""}${a.restricted?" · switched off":""}</span></td><td class="mini">${h(a.reason)} ${h(fmtD(a.from))}${a.remarks?"<br>"+h(a.remarks):""}</td><td class="mini">${h(a.byName)}<br>${h(fmtD(a.atMs))}</td><td><input class="in" data-lgnn="${h(a.id)}" value="${h(a.newName||"")}" placeholder="(new) ${h(a.appt||ROLES[a.role]||"")}"></td><td><input class="in" data-lgnu="${h(a.id)}" value="${h(lgUser(a))}" style="width:170px"></td></tr>`).join("")}</table></div>`:`<p class="mute">Nothing waiting.</p>`}</div>`; }
+const lgUser = a => { const base=String(a.email||"").split("@")[0].replace(/\d+$/,"")||`${String(a.school).toLowerCase()}.${String(a.appt||a.role).toLowerCase().replace(/[^a-z0-9]+/g,"")}`; let n=2, u=base+n; const have=new Set((S.users||[]).map(x=>String(x.email||"").split("@")[0].toLowerCase())); while(have.has(u.toLowerCase())) u=base+(++n); return u; };
+const lgTicked = () => [...document.querySelectorAll("[data-lgi]")].filter(x=>x.checked).map(x=>(S.lgReq||[]).find(a=>a.id===x.dataset.lgi)).filter(Boolean);
+async function lgMake(){ const A=lgTicked(); if(!A.length) return toast("Tick the requests first.",true); const out=[], bad=[], now=Date.now();
+  for(const a of A){ const name=document.querySelector(`[data-lgnn="${a.id}"]`).value.trim()||`(new) ${a.appt||ROLES[a.role]||""}`, user=document.querySelector(`[data-lgnu="${a.id}"]`).value.trim(), pw=pwGen(); let old=null; try{ old=await DB.getDoc("users",a.uid); }catch(e){}
+    let nid; try{ nid=await DB.createUser({name,email:user,password:pw,role:a.role,school:a.school,extra:{appt:a.appt||"",wing:a.wing||"",...(a.tcl?{tcl:a.tcl,tsec:a.tsec}:{}),...(old?Object.fromEntries(Object.entries(old).filter(([k])=>["sd","dl","wd","pr","wa","acc","hrRole","stuView"].includes(k))):{}),prevUids:[...((old&&old.prevUids)||[]),a.uid],mustSetup:true,initPw:pw,mobile:a.newMobile||""}}); }catch(e){ bad.push(`${a.name}: ${e.code||e.message}`); continue; }
+    const ops=opsNew(); ops.noIdx=true; ops.upd.push({col:"users",id:a.uid,data:{active:false,replacedBy:nid||"",replacedAt:TS}}); ops.upd.push({col:"approvals",id:a.id,data:{status:"approved",newUid:nid||"",newLogin:user,decidedBy:me().uid,decidedByName:me().name||"",decidedMs:now}});
+    try{ await DB.apply(ops); }catch(e){} out.push({a,name,user,pw}); }
+  audit("Replacement logins created",out.map(o=>`${o.a.school}: ${o.a.name} → ${o.name} (${o.user})`).join("; ")+(bad.length?" — failed: "+bad.join("; "):"")); S.lgReq=undefined; S.users&&DB.allDocs&&0;
+  modal(`<h3>✓ ${out.length} new login${out.length===1?"":"s"}</h3>${bad.length?`<p class="note">Not created: ${h(bad.join("; "))}</p>`:""}<p class="hint">Give each person his username and password privately. At first sign-in he completes his own name, mobile and CNIC and sets his own password. Login slips for all of them: Setup → 👥 Bulk accounts → Print login slips.</p>
+    <table id="lgOut"><tr><th>School</th><th>Replaces</th><th>New person</th><th>Username</th><th>Password</th><th></th></tr>${out.map(o=>`<tr><td>${h(o.a.school)}</td><td>${h(o.a.name)}</td><td>${h(o.name)}</td><td><b>${h(o.user)}</b></td><td><b>${DEMO?"(demo)":h(o.pw)}</b></td><td>${o.a.newMobile?`<a class="btn s" target="_blank" rel="noopener" href="https://wa.me/${h(String(o.a.newMobile).replace(/\D/g,"").replace(/^0/,"92"))}?text=${encodeURIComponent(`${ST().org||"APEIs"} portal login\nUsername: ${o.user}\nPassword: ${o.pw}\nOpen: ${location.href.split("#")[0]}\nComplete your details at first sign-in.`)}">🟢</a>`:""}</td></tr>`).join("")}</table><div class="row"><button class="btn p" data-act="closeModal">Done</button></div>`,"wide"); renderView(); }
+async function lgDecide(how){ const A=lgTicked(); if(!A.length) return toast("Tick the requests first.",true); const ops=opsNew(), now=Date.now(); ops.noIdx=true;
+  for(const a of A){ ops.upd.push({col:"approvals",id:a.id,data:{status:how==="off"?"approved":"rejected",decidedBy:me().uid,decidedByName:me().name||"",decidedMs:now,decNote:how==="off"?"switched off, no replacement":"login switched back on"}}); ops.upd.push({col:"users",id:a.uid,data:how==="off"?{active:false}:{active:true,flagLeave:DEL}}); }
+  await DB.apply(ops); audit(how==="off"?"Logins switched off":"Login flags rejected",A.map(a=>a.school+" "+a.name).join(", ")); toast("Done."); S.lgReq=undefined; renderView(); }
+document.addEventListener("change",e=>{ if(e.target.matches?.("[data-lgall]")) for(const x of document.querySelectorAll("[data-lg]")) x.checked=e.target.checked; if(e.target.matches?.("[data-lgiall]")) for(const x of document.querySelectorAll("[data-lgi]")) x.checked=e.target.checked; });
+Object.assign(EXTRA_ACT,{ lgFlag: () => { const ids=[...document.querySelectorAll("[data-lg]")].filter(x=>x.checked).map(x=>x.dataset.lg); if(!ids.length) return toast("Tick the people who left or moved.",true); lgFlagDlg(ids); },
+  lgSend: el => lgSend(el.dataset.ids.split(",")), lgMake: () => lgMake(), lgOffOnly: () => lgDecide("off"), lgReject: () => lgDecide("back") });
+/* the inbox tab and a link for principals */
+{ const o=VIEWS.approvals.shell; VIEWS.approvals.shell=function(...a){ if((isSA()||role()==="hq")&&S.params.at==="lg"){ const x=o.apply(this,a), i=x.indexOf('<div class="panel'); return (i>0?x.slice(0,i):"")+lgInbox(); } return o.apply(this,a); }; }
+setTimeout(function lgPoll(){ if(S.user&&(isSA()||role()==="hq")) lgReqLoad().then(()=>{ try{ inboxPaint(); }catch(e){} }); setTimeout(lgPoll,120000); },8000);
+
+/* =====================================================================
+   v4.75 — 🏫 School Portal preparation: every school (or the DQ Office / Super Admin for it) records its present
+   exam, fee, timetable and parents' rules and uploads samples; the School Portal will be built on these.
+   ===================================================================== */
+const SS_MAY = c => isSA()||role()==="hq"||((role()==="principal"||role()==="clerk")&&me().school===c);
+const SS_DEF = { exam:{terms:"Monthly test 1 | 10\nMid-term | 30\nMonthly test 2 | 10\nFinal | 50",grades:"90 | A+ | Outstanding\n80 | A | Excellent\n70 | B | Very good\n60 | C | Good\n50 | D | Satisfactory\n40 | E | Pass\n0 | F | Fail",pos:"yes",pass:"40",notes:""},
+  fee:{heads:"Tuition fee | 0 | monthly | by category\nAdmission fee | 0 | once |\nAnnual charges | 0 | yearly |\nExam fee | 0 | per term |",pay:"bank",bank:"",late:"",conc:"",notes:""},
+  tt:{days:"Mon–Thu",periods:"Assembly | 07:45 | 08:00\n1 | 08:00 | 08:40\n2 | 08:40 | 09:20\n3 | 09:20 | 10:00\nBreak | 10:00 | 10:20\n4 | 10:20 | 11:00\n5 | 11:00 | 11:40\n6 | 11:40 | 12:20\n7 | 12:20 | 13:00",fri:"",sat:"",notes:""},
+  par:{login:"cnic",notes:""} };
+async function ssLoad(){ try{ const L=await DB.allDocs("schoolSetup"); S.ss=Object.fromEntries(L.map(x=>[x.id,x])); }catch(e){ S.ss={}; } renderView(); }
+const ssOf = c => ({exam:{...SS_DEF.exam,...(S.ss?.[c]?.exam||{})},fee:{...SS_DEF.fee,...(S.ss?.[c]?.fee||{})},tt:{...SS_DEF.tt,...(S.ss?.[c]?.tt||{})},par:{...SS_DEF.par,...(S.ss?.[c]?.par||{})},files:S.ss?.[c]?.files||[],done:S.ss?.[c]?.done||{},upd:S.ss?.[c]?.updMs});
+const SS_PARTS=[["exam","📝 Exams & result cards"],["fee","💰 Fees"],["tt","🗓 Timetable"],["par","👪 Parents' login"]];
+VIEWS.ssetup = { shell:()=>{ if(S.ss===undefined){ S.ss=null; ssLoad(); } if(S.ss===null) return `<div class="panel">Loading…</div>`; const L=schoolList().filter(s=>SS_MAY(s.code)), c=S.params.sc&&L.some(s=>s.code===S.params.sc)?S.params.sc:(mySchool()||L[0]?.code), x=ssOf(c), t=S.params.pt||"exam", may=SS_MAY(c);
+  const ta=(k,f,rows,ph,lab)=>`<div class="f"><label>${lab}</label><textarea rows="${rows}" data-ss="${k}.${f}" ${may?"":"disabled"} placeholder="${h(ph||"")}" style="font-family:monospace">${h(x[k][f]||"")}</textarea></div>`;
+  const inp=(k,f,lab,ph)=>`<div class="f"><label>${lab}</label><input data-ss="${k}.${f}" value="${h(x[k][f]||"")}" ${may?"":"disabled"} placeholder="${h(ph||"")}"></div>`;
+  const body = t==="exam" ? `${ta("exam","terms",6,"","Terms and weightage — one per line: Name | weight %")}${ta("exam","grades",8,"","Grading scale — one per line: from % | grade | remark")}<div class="grid">${inp("exam","pass","Pass marks %","40")}<div class="f"><label>Positions in class?</label><select data-ss="exam.pos" ${may?"":"disabled"}>${[["yes","Yes — 1st, 2nd, 3rd…"],["top3","Only top 3"],["no","No positions"]].map(([v,l])=>`<option value="${v}" ${x.exam.pos===v?"selected":""}>${l}</option>`).join("")}</select></div></div>${ta("exam","notes",3,"Subjects with practicals, re-tests, promotion rules, different rules for some classes…","Other rules")}`
+   : t==="fee" ? `${ta("fee","heads",7,"","Fee heads — one per line: Head | amount (Rs) | how often | note (e.g. differs by category)")}<div class="grid"><div class="f"><label>How parents pay</label><select data-ss="fee.pay" ${may?"":"disabled"}>${[["bank","Bank voucher"],["counter","School counter"],["both","Both"]].map(([v,l])=>`<option value="${v}" ${x.fee.pay===v?"selected":""}>${l}</option>`).join("")}</select></div>${inp("fee","bank","Bank and branch / account","e.g. Askari Bank, Saddar")}${inp("fee","late","Late-fee rule","e.g. Rs 20 per day after the 10th")}${inp("fee","conc","Concessions","e.g. Shaheed children free; 2nd sibling 25%")}</div>${ta("fee","notes",3,"","Other rules")}`
+   : t==="tt" ? `<p class="hint">One line per period: Period | start | end. Leave Friday / Saturday blank if they are the same as other days.</p>${ta("tt","periods",10,"","Normal days")}${inp("tt","days","Which days are normal days","Mon–Thu")}${ta("tt","fri",6,"","Friday (if different)")}${ta("tt","sat",4,"","Saturday (if open)")}${ta("tt","notes",3,"Different timings for junior / senior wings, summer / winter…","Other rules")}`
+   : `<div class="f"><label>How should parents sign in?</label><select data-ss="par.login" ${may?"":"disabled"}>${[["cnic","Father's CNIC + a password given by the school (no cost)"],["phone","Mobile number + one-time SMS code (needs a paid SMS service)"],["adm","Admission No + password per child"]].map(([v,l])=>`<option value="${v}" ${x.par.login===v?"selected":""}>${l}</option>`).join("")}</select></div>${ta("par","notes",4,"What parents should see: results, attendance, homework, fees, diary…","Notes")}`;
+  const done=Object.values(x.done).filter(Boolean).length;
+  return `<div class="panel"><div class="ph"><h2>🏫 School Portal — preparation</h2><span class="mini">${done} of 4 parts confirmed for ${h(c)}</span></div><p class="hint" style="margin-top:0">The School Portal (exams &amp; result cards, timetable, homework &amp; diary, fee collection and a parents' login) will be built on each school's <b>present</b> rules. Fill in what you do now, upload a sample of the present result card, fee voucher and timetable, then press <b>Confirm</b>. Anything unusual goes in <i>Other rules</i>.</p>
+   <div class="pills" style="gap:4px;margin-bottom:6px">${L.map(s=>`<button class="pill ${s.code===c?"on":""}" data-act="setP" data-p="${h(qs({sc:s.code,pt:t}))}">${h(s.code)}${Object.values(ssOf(s.code).done).filter(Boolean).length===4?" ✓":""}</button>`).join("")}</div>
+   <div class="subtabs">${SS_PARTS.map(([k,l])=>`<button class="pill ${t===k?"on":""}" data-act="setP" data-p="${h(qs({sc:c,pt:k}))}">${l}${x.done[k]?" ✓":""}</button>`).join("")}</div>
+   <div class="panel" style="margin-top:8px">${body}
+    <h4>Samples (photo or PDF of what you use now)</h4>${(x.files||[]).filter(f=>f.part===t).map(f=>`<span class="tag" style="margin:2px"><span class="dn" data-act="ssOpen" data-id="${h(f.id)}">📄 ${h(f.name)}</span></span>`).join("")||`<span class="mute mini">None yet.</span>`}
+    ${may?`<label class="btn s" style="margin-left:6px">📎 Upload sample<input type="file" accept=".pdf,image/*,.xlsx,.docx" hidden data-chg="ssUp" data-sc="${h(c)}" data-pt="${h(t)}"></label>`:""}
+    ${may?`<div class="row" style="justify-content:flex-start;gap:6px;margin-top:10px"><button class="btn" data-act="ssSave" data-sc="${h(c)}">Save</button><button class="btn p" data-act="ssSave" data-sc="${h(c)}" data-done="${h(t)}">Save &amp; confirm this part</button>${isSA()||role()==="hq"?`<button class="btn" data-act="ssCopy" data-sc="${h(c)}" data-pt="${h(t)}">Copy this part to other schools…</button>`:""}</div>`:""}</div>
+   ${isSA()||role()==="hq"?`<h3>All schools</h3><table><tr><th>School</th>${SS_PARTS.map(([,l])=>`<th>${l}</th>`).join("")}<th>Samples</th><th>Updated</th></tr>${schoolList().map(s=>{ const y=ssOf(s.code); return `<tr><td><b>${h(s.code)}</b></td>${SS_PARTS.map(([k])=>`<td>${y.done[k]?`<span class="tag t-in">✓ confirmed</span>`:`<span class="tag t-mid">open</span>`}</td>`).join("")}<td class="n">${y.files.length}</td><td class="mini">${h(fmtDT(y.upd))}</td></tr>`; }).join("")}</table>`:""}</div>`; } };
+HIDDEN.push(["ssetup",()=>isSA()||role()==="hq"||role()==="principal"||role()==="clerk"]);
+function ssRead(){ const o={}; for(const el of document.querySelectorAll("[data-ss]")){ const [k,f]=el.dataset.ss.split("."); (o[k] ||= {})[f]=el.value; } return o; }
+async function ssSave(c, done){ const cur=S.ss?.[c]||{}, o=ssRead(), d={...cur,updMs:Date.now(),updBy:me().name||""}; for(const [k,v] of Object.entries(o)) d[k]={...(cur[k]||{}),...v}; if(done) d.done={...(cur.done||{}),[done]:{by:me().name||"",ms:Date.now()}}; delete d.id;
+  await DB.apply({set:[{col:"schoolSetup",id:c,data:d}],upd:[],inc:[],noIdx:true}); S.ss[c]={...d,id:c}; audit("School Portal preparation",`${c}: ${done?"confirmed "+done:"saved"}`); toast(done?"Saved and confirmed.":"Saved."); renderView(); }
+Object.assign(EXTRA_ACT,{ ssSave: el => ssSave(el.dataset.sc, el.dataset.done||""),
+  ssCopy: el => { const c=el.dataset.sc, t=el.dataset.pt; modal(`<h3>Copy “${h(SS_PARTS.find(x=>x[0]===t)[1])}” of ${h(c)} to:</h3><div class="pills">${schoolList().filter(s=>s.code!==c).map(s=>`<label class="ck"><input type="checkbox" data-ssto="${h(s.code)}" checked> ${h(s.code)}</label>`).join("")}</div><p class="hint">Their own entries for this part are replaced; each school can still change it.</p><div class="row"><button class="btn" data-act="closeModal">Cancel</button><button class="btn p" data-act="ssCopyGo" data-sc="${h(c)}" data-pt="${h(t)}">Copy</button></div>`); },
+  ssCopyGo: async el => { const c=el.dataset.sc, t=el.dataset.pt, src=ssOf(c)[t], to=[...document.querySelectorAll("[data-ssto]")].filter(x=>x.checked).map(x=>x.dataset.ssto), ops=opsNew(); ops.noIdx=true;
+    for(const s of to) ops.set.push({col:"schoolSetup",id:s,data:{[t]:src,updMs:Date.now(),updBy:me().name||""},merge:true}); await DB.apply(ops); closeModal(); toast(`Copied to ${to.length} school${to.length>1?"s":""}.`); S.ss=undefined; renderView(); },
+  ssOpen: async el => { try{ const P=(await DB.queryW("ssFile",[["doc","==",el.dataset.id]])).sort((a,b)=>a.k-b.k); const f=Object.values(S.ss||{}).flatMap(x=>x.files||[]).find(x=>x.id===el.dataset.id); const bin=atob(P.map(p=>p.data).join("")), u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([u8],{type:f?.mime||""})); a.target="_blank"; if(!/pdf|image/.test(f?.mime||"")) a.download=f?.name||"file"; a.click(); }catch(e){ toast("Could not open — "+e.message,true); } } });
+Object.assign(EXTRA_CHG,{ ssUp: async el => { const f=el.files?.[0]; el.value=""; if(!f) return; if(f.size>5*1048576) return toast("Up to 5 MB.",true); const c=el.dataset.sc, t=el.dataset.pt; toast("Uploading…");
+  const b=await new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]); r.onerror=()=>rej(r.error); r.readAsDataURL(f); }), id=newId(), n=Math.ceil(b.length/700000), ops=opsNew(); ops.noIdx=true;
+  for(let k=0;k<n;k++) ops.set.push({col:"ssFile",id:id+"_"+k,data:{doc:id,k,data:b.slice(k*700000,(k+1)*700000),school:c}});
+  const cur=S.ss?.[c]||{}; ops.set.push({col:"schoolSetup",id:c,data:{files:[...(cur.files||[]),{id,part:t,name:f.name,mime:f.type,size:f.size,by:me().name||"",ms:Date.now()}],updMs:Date.now()},merge:true});
+  try{ await DB.apply(ops); }catch(e){ return toast("Not saved — "+e.message,true); } toast("Sample uploaded."); S.ss=undefined; renderView(); } });
+Object.assign(EXTRA_ACT,{ jobCard: () => window.open("guides/job-cards.pdf","_blank") });
+/* PT list on the portals page: the School Portal (being prepared) */
+PT.push({k:"school", name:"School Portal (in preparation)", icon:"🏫", desc:"Send your present exam, fee and timetable rules", go:"ssetup", show:()=>isSA()||["hq","principal","clerk"].includes(role())});
 
 /* =====================================================================
    10) EXCEL — templates, import with checking, backup
