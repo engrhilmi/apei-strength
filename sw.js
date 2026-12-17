@@ -1,5 +1,5 @@
 // APEIs Strength Portal — opens instantly from the copy saved on this device, then checks for a newer version in the background.
-const C = 'apeis-shell-v46';
+const C = 'apeis-shell-v49';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== C) await caches.delete(k);
@@ -28,3 +28,8 @@ self.addEventListener('fetch', e => {
     catch (x) { return new Response('<h2 style="font-family:sans-serif;padding:20px">No internet connection — connect and reopen the app.</h2>', { headers: { 'Content-Type': 'text/html' } }); }
   })());
 });
+// desktop notification clicked: bring the open portal forward (or open it) at the right page
+self.addEventListener('notificationclick', e => { e.notification.close(); const go = (e.notification.data && e.notification.data.hash) || '#mail';
+  e.waitUntil((async () => { const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const w = all.find(x => new URL(x.url).pathname === new URL('./', self.location).pathname) || all[0];
+    if (w) { await w.focus(); w.postMessage({ apeisGo: go }); } else await self.clients.openWindow('./' + go); })()); });

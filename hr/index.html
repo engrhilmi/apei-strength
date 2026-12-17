@@ -1459,9 +1459,9 @@ Object.assign(ACT,{
    Each portal defines PX = {portal, root, rerender(), saveSt(patch), nags(), tour:[...]} before this file.
    · 🏠 Portals menu (same everywhere, only what the user may open)  · 💾 unsaved-changes guard + floating Save bar
    · ✨ What's new since your last visit (blinking)  · 🧭 guided tour (Next / Back / Skip)  · 🪪 My job card (print recorded)
-   · ⚠ due actions: blinking pill + centre action box until done  · 🔔 every request that needs approval also lands in Messages
+   · ⚠ due actions: blinking pill + centre action box until done  · 🔔 (optional) a notice in Messages for every request that needs approval
    ===================================================================== */
-const PV = "5.4";
+const PV = "5.6";
 (()=>{ const st=document.createElement("style"); st.textContent=`
 .pxm{position:relative;display:inline-block}.pxml{position:absolute;right:0;top:calc(100% + 6px);background:#fff;color:#0f1b33;min-width:270px;border-radius:12px;box-shadow:0 16px 40px rgba(10,26,54,.28);z-index:300;padding:6px;border-top:3px solid #c9a227;text-align:left}
 .pxml a,.pxml button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:9px 12px;border:0;background:none;color:#0f1b33!important;text-decoration:none;font:600 14px/1.3 inherit;border-radius:8px;cursor:pointer;box-shadow:none;min-height:0}
@@ -1478,8 +1478,20 @@ const PV = "5.4";
 .pxnew li{margin:6px 0}.pxnew .tag{margin-right:6px}
 .pxtop,.pxbot{position:fixed;right:18px;z-index:60;width:46px;height:46px;border-radius:50%;border:0;color:#fff;font-size:22px;cursor:pointer;box-shadow:0 6px 16px rgba(0,0,0,.28);opacity:0;transform:translateY(16px) scale(.8);pointer-events:none;transition:opacity .2s,transform .2s}
 .pxtop{bottom:22px;background:#0a1a36}.pxbot{bottom:78px;background:#12284f}.pxtop.show,.pxbot.show{opacity:.92;transform:none;pointer-events:auto}.pxtop:not(.show)+.pxbot{bottom:22px}
+/* v5.5 — dropdown lists are drawn inside the page (Chrome / Edge 135+), so they always open next to the box and never off the screen */
+@supports (appearance:base-select){@media (hover:hover) and (pointer:fine){
+select:not([multiple]):not([size]),select:not([multiple]):not([size])::picker(select){appearance:base-select}
+select:not([multiple]):not([size]){display:inline-flex;align-items:center;justify-content:space-between;gap:4px;white-space:nowrap;overflow:hidden;cursor:pointer;padding-right:0}
+select::picker-icon{font-size:.7em;color:#5b6782;content:"▼";flex:none;position:sticky;right:0;align-self:stretch;display:flex;align-items:center;background:inherit;padding:0 10px 0 6px}
+select::picker(select){background:#fff;color:#0f1b33;border:1px solid #cfd6e4;border-radius:10px;box-shadow:0 14px 36px rgba(10,26,54,.28);padding:4px;max-height:min(360px,70vh);max-width:min(520px,94vw);overflow:auto;margin-top:4px}
+select option{padding:7px 10px;border-radius:6px;font-weight:500;min-height:0;white-space:normal}select option:hover,select option:focus{background:#eef2fb;outline:none}select option:checked{background:#0a1a36;color:#fff}select option::checkmark{display:none}select option:disabled{opacity:.5}
+select optgroup{font-weight:800;color:#5b6782}select optgroup option{color:#0f1b33}select optgroup option:checked{color:#fff}}}
 @media print{.pxm,.pxpill,#pxBar,#pxTourHi,#pxTourCard,.pxtop,.pxbot{display:none!important}}`; document.head.appendChild(st); })();
 
+/* ---------------- v5.5 — "Strength Portal only": settings/app.simple = {on, hide:[…]}; the Super Admin still opens everything ---------------- */
+const SIMPLE_K = ["staff","hr","apply","ssetup","calendar","scert","deleg","analysis"];
+const simpleOn = () => !!ST().simple?.on;
+function simpleHides(k){ return simpleOn() && (ST().simple.hide||SIMPLE_K).includes(k); }
 /* ---------------- who may open which portal ---------------- */
 function pxAccess(){ const r=role(), hr=me().hrRole||"";
   return { strength:true,
@@ -1490,8 +1502,9 @@ const pxList = () => { const A=pxAccess(), R=PX.root; return [
   ["home","🏠","All portals (home)",R+"#portals",true],["strength","🏫","Strength Portal",R+"#dash",A.strength],["staff","👥","Staff Portal",R+"staff/",A.staff],
   ["hr","🧑‍💼","HR & Talent Portal",R+"hr/",A.hr],["cal","📅","Calendar",R+"#calendar",A.cal],["apply","🌐","Online applications page",R+"apply/",A.apply]].filter(x=>x[4]); };
 function pxMenuHtml(){ const n=pxNags().length;
-  return `<span class="pxm noprint">${pxNewItems().length?`<button class="pxpill pxblink" data-pxa="new" title="What's new since your last visit">✨ What's new</button> `:""}${n?`<button class="pxpill due pxblink" data-pxa="due" title="Things you have to do">⚠ ${n} due</button> `:""}<button class="btn s" data-pxm="1" aria-haspopup="true">🏠 Portals ▾</button><div class="pxml" hidden role="menu">
-   <div class="pxsec">Go to</div>${pxList().map(([k,i,n,u])=>`<a href="${h(u)}" class="${k===PX.portal?"on":""}" role="menuitem">${i} ${h(n)}</a>`).join("")}
+  if(simpleOn()&&role()!=="superadmin") return `<span class="pxm noprint">${pxNewItems().length?`<button class="pxpill pxblink" data-pxa="new" title="What's new since your last visit">✨ What's new</button> `:""}${n?`<button class="pxpill due pxblink" data-pxa="due" title="Things you have to do">⚠ ${n} due</button>`:""}</span>`;
+  return `<span class="pxm noprint">${pxNewItems().length?`<button class="pxpill pxblink" data-pxa="new" title="What's new since your last visit">✨ What's new</button> `:""}${n?`<button class="pxpill due pxblink" data-pxa="due" title="Things you have to do">⚠ ${n} due</button> `:""}<button class="btn s" data-pxm="1" aria-haspopup="true">${simpleOn()?"🧪 Under preparation ▾":"🏠 Portals ▾"}</button><div class="pxml" hidden role="menu">
+   <div class="pxsec">${simpleOn()?"Only you see these now":"Go to"}</div>${pxList().map(([k,i,n,u])=>`<a href="${h(u)}" class="${k===PX.portal?"on":""}" role="menuitem">${i} ${h(n)}</a>`).join("")}
    <hr><div class="pxsec">For you</div><button data-pxa="job" role="menuitem">🪪 My job card</button><button data-pxa="new" role="menuitem">✨ What's new</button><button data-pxa="tour" role="menuitem">🧭 Tour of this portal</button>${n?`<button data-pxa="due" role="menuitem">⚠ Things due (${n})</button>`:""}</div></span>`; }
 document.addEventListener("click",e=>{ const b=e.target.closest("[data-pxm]"); const open=document.querySelector(".pxml:not([hidden])");
   if(b){ e.preventDefault(); e.stopPropagation(); const l=b.parentElement.querySelector(".pxml"); const was=!l.hidden; document.querySelectorAll(".pxml").forEach(x=>x.hidden=true); l.hidden=was; return; }
@@ -1552,6 +1565,19 @@ const PX_NEW = [
   {v:"5.0",p:["staff","home"],r:["all"],t:"🗓 Leave: staff apply online, the Principal approves; clerks enter leave in bulk; leave can be read from an AMS file.",go:"#leave"},
   {v:"5.0",p:["staff","home"],r:["principal","clerk","superadmin","hq"],t:"✅ Staff certification now checks against the latest AMS file, and keeps reminding until done.",go:"#cert"},
   {v:"5.0",p:["hr","home"],r:["superadmin","hq","rd","da","principal","clerk","coord"],t:"🧑‍💼 HR & Talent is now its own portal, with Admin staff lists, promotions ladder, extra fields and 📈 Analysis & shortlisting.",go:"hr"},
+  {v:"5.6",p:["strength","home"],r:["superadmin","hq","clerk","principal","viewer"],t:"📑 Attendance → Daily record: any date, all schools together or each separately — summary, sections, absentees or every student. Print or Excel.",go:"#attend?at=day"},
+  {v:"5.6",p:["strength","home"],r:["superadmin","hq","clerk","principal","viewer"],t:"🗓 Attendance → Month sheet: every day of the month on one page.",go:"#attend?at=month"},
+  {v:"5.6",p:["strength","home"],r:["all"],t:"🏖 Weekends (Sat, Sun) and holidays are shown in the attendance register.",go:"#attend?at=hol"},
+  {v:"5.6",p:["strength","home"],r:["superadmin"],t:"👥 Make any number of accounts for a post — type how many for each school.",go:"#setup?st=bulk"},
+  {v:"5.6",p:["strength","home"],r:["superadmin"],t:"📋 Who has signed in and who is left — print, Excel, or send the list to the principal.",go:"#setup?st=signin"},
+  {v:"5.6",p:["strength","home"],r:["superadmin"],t:"💰 Fee structure of APSACS and APSIS (Sep 2025): check the categories, then put it in use.",go:"#fees?tab=str"},
+  {v:"5.6",p:["strength","home"],r:["superadmin","hq","clerk"],t:"🧸 Day care: fee record month by month — paste it from Word or Excel.",go:"#daycare"},
+  {v:"5.5",p:["strength","home"],r:["all"],t:"📨 Messages: tick many and mark them read at once, sort and filter by date, school, kind or sender.",go:"#mail"},
+  {v:"5.5",p:["strength","home"],r:["all"],t:"🤖 Automatic notices now have their own box and are not counted as unread messages.",go:"#mail?b=auto"},
+  {v:"5.5",p:["strength","home"],r:["all"],t:"🖥 Desktop notifications while the portal is open or minimised — switch them on for this computer.",go:"#mail"},
+  {v:"5.5",p:["strength","home"],r:["superadmin","hq"],t:"🧩 Students whose section does not exist in Setup are now listed, so you see why Strength, Categories and Data bank differ.",go:"#unplaced"},
+  {v:"5.5",p:["strength","home"],r:["superadmin"],t:"🏫 One switch shows everyone only the Strength Portal while you prepare the others.",go:"#setup?st=users"},
+  {v:"5.4.1",p:["strength","home"],r:["superadmin"],t:"🛡 The complete backup now also holds the calendar, delegates, strength certifications, leave applications, shared settings and careers page statuses. Please take a fresh one.",go:"#setup?st=data"},
   {v:"5.4",p:["all"],r:["all"],t:"🧭 The tour is offered only once, at your first sign-in; afterwards it waits in 🏠 Portals ▾ (and ☰ in the Strength Portal) → Tour."},
   {v:"5.3",p:["all"],r:["all"],t:"← Back button at the right of the menu bar on every page of every portal."},
   {v:"5.3",p:["staff"],r:["superadmin"],t:"🔌 Portals on / off can now be switched from Staff Portal → Setup as well (same switches as the Strength Portal), including the careers page's waiting pool."},
@@ -1561,7 +1587,7 @@ const PX_NEW = [
   {v:"5.1",p:["hr","home"],r:["superadmin"],t:"✱ HR setup → choose which applicant fields are compulsory (also on the careers page); extra fields can be compulsory too."},
   {v:"5.0",p:["hr","home"],r:["superadmin"],t:"🌐 Online applications page redesigned: open posts, general applications, downloadable form, visitors count and status check."}
 ];
-const vNum = v => String(v||"0").split(".").map(Number).reduce((a,x)=>a*1000+(x||0),0);
+const vNum = v => { const n=String(v||"0").split(".").map(Number); return [0,1,2].reduce((a,i)=>a*1000+(n[i]||0),0); };   // always three parts, so 5.4 < 5.4.1 < 5.5
 function pxNewItems(){ const P=PXU.p; if(!P||!S.user) return []; const seen=(P.seen||{})[PX.portal]||"0"; const R=[role(),me().hrRole].filter(Boolean);
   return PX_NEW.filter(x=>vNum(x.v)>vNum(seen)&&(x.p.includes("all")||x.p.includes(PX.portal))&&(x.r.includes("all")||x.r.some(r=>R.includes(r)))); }
 function pxNewDlg(force){ const L=force?PX_NEW.filter(x=>(x.p.includes("all")||x.p.includes(PX.portal))&&(x.r.includes("all")||x.r.some(r=>[role(),me().hrRole].includes(r)))):pxNewItems(); if(!L.length){ toast("Nothing new since your last visit."); return; }
@@ -1626,7 +1652,7 @@ const PX_APPR = { approvals:"Student record / login request", printReq:"Print / 
   calEv:"Calendar event", deleg:"Delegate (entries on the Principal's behalf)", dcReq:"Day care request", tfrapps:"Transfer application" };
 const PX_LINK = { approvals:"#approvals", printReq:"#approvals?at=pr", requests:"#approvals", staffAppr:"staff/#appr", hrReq:"hr/#hr?t=dash", calEv:"#calendar?t=pend", deleg:"#approvals?at=dg", leaveReq:"staff/#leave?t=req", dcReq:"#approvals?at=dc", tfrapps:"#transfers", hrVac:"hr/#hr?t=vac" };
 { const o=DB.apply.bind(DB); DB.apply=async function(ops,...rest){ const r=await o(ops,...rest);
-  try{ if(!S.user||isSA()||role()==="hq"||ops?.noNotify) return r; const L=(ops?.set||[]).filter(x=>PX_APPR[x.col]&&/^pending$/i.test(String(x.data?.status||""))&&!x.data?.auto);
+  try{ if(!S.user||!ST().autoMsg||isSA()||role()==="hq"||ops?.noNotify) return r;   // v5.5: off unless the Super Admin wants them (Messages → Automatic notices) const L=(ops?.set||[]).filter(x=>PX_APPR[x.col]&&/^pending$/i.test(String(x.data?.status||""))&&!x.data?.auto);
     if(L.length){ const by={}; for(const x of L) by[x.col]=(by[x.col]||0)+1; const uid=me().uid, now=Date.now(), txt=Object.entries(by).map(([c,n])=>`${n} × ${PX_APPR[c]} — open: ${PX_LINK[c]||""}`).join("\n");
       const d={subj:"🔔 Approval needed — "+Object.keys(by).map(c=>PX_APPR[c]).join(", "),cat:"Approval",from:uid,fromName:me().name||"",fromRole:role(),school:me().school||"ALL",wing:me().wing||"",parts:[uid],to:"rd",viaHead:false,stu:null,status:"open",
         posts:[{id:newId(),by:uid,byName:me().name||"",byRole:role(),text:`Sent for approval by ${me().name||""}${me().school&&me().school!=="ALL"?" ("+me().school+")":""}:\n${txt}`,atMs:now,kind:"msg"}],lastMs:now,lastBy:uid,readBy:{[uid]:now},atMs:now,auto:true};
