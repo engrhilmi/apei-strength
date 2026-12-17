@@ -1461,7 +1461,7 @@ Object.assign(ACT,{
    · ✨ What's new since your last visit (blinking)  · 🧭 guided tour (Next / Back / Skip)  · 🪪 My job card (print recorded)
    · ⚠ due actions: blinking pill + centre action box until done  · 🔔 (optional) a notice in Messages for every request that needs approval
    ===================================================================== */
-const PV = "5.6.1";
+const PV = "5.8";
 (()=>{ const st=document.createElement("style"); st.textContent=`
 .pxm{position:relative;display:inline-block}.pxml{position:absolute;right:0;top:calc(100% + 6px);background:#fff;color:#0f1b33;min-width:270px;border-radius:12px;box-shadow:0 16px 40px rgba(10,26,54,.28);z-index:300;padding:6px;border-top:3px solid #c9a227;text-align:left}
 .pxml a,.pxml button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:9px 12px;border:0;background:none;color:#0f1b33!important;text-decoration:none;font:600 14px/1.3 inherit;border-radius:8px;cursor:pointer;box-shadow:none;min-height:0}
@@ -1565,6 +1565,13 @@ const PX_NEW = [
   {v:"5.0",p:["staff","home"],r:["all"],t:"🗓 Leave: staff apply online, the Principal approves; clerks enter leave in bulk; leave can be read from an AMS file.",go:"#leave"},
   {v:"5.0",p:["staff","home"],r:["principal","clerk","superadmin","hq"],t:"✅ Staff certification now checks against the latest AMS file, and keeps reminding until done.",go:"#cert"},
   {v:"5.0",p:["hr","home"],r:["superadmin","hq","rd","da","principal","clerk","coord"],t:"🧑‍💼 HR & Talent is now its own portal, with Admin staff lists, promotions ladder, extra fields and 📈 Analysis & shortlisting.",go:"hr"},
+  {v:"5.8",p:["strength","home"],r:["superadmin"],t:"👁 Tick what a QR code may show: names and class lists, search bar, phone numbers, attendance…",go:"#guests"},
+  {v:"5.8",p:["strength","home"],r:["superadmin"],t:"👁 The same ticks for each viewer login: Setup → Users & permissions → What each viewer may see.",go:"#setup?st=users"},
+  {v:"5.7",p:["strength","home"],r:["superadmin","hq","clerk","principal"],t:"🧾 Fee bills: three copies (Bank, Office, Parents) for a student, class or school, and a blank bill.",go:"#fees?tab=bill"},
+  {v:"5.7",p:["strength","home"],r:["superadmin","hq","clerk"],t:"➕ Funds, fines and discounts on the bills: for one student, a class, a school or everybody.",go:"#fees?tab=bill&bt=fund"},
+  {v:"5.7",p:["strength","home"],r:["superadmin","hq","clerk","principal"],t:"🔎 The search bar also finds tasks and pages: type holiday, fee bill, password…"},
+  {v:"5.7",p:["strength","home"],r:["superadmin"],t:"⚙ Setup has new groups, a side menu and its own search.",go:"#setup"},
+  {v:"5.7",p:["strength","home"],r:["superadmin"],t:"🔳 Custom QR codes for visitors are now in Setup → QR codes.",go:"#setup?st=live"},
   {v:"5.6.1",p:["all"],r:["all"],t:"📱 The Portals ▾ menu now opens in the middle of the phone screen."},
   {v:"5.6.1",p:["strength","home"],r:["superadmin","hq"],t:"🧩 Names of students deleted earlier are now really removed from the lists, the categories and the data bank count.",go:"#unplaced"},
   {v:"5.6",p:["strength","home"],r:["superadmin","hq","clerk","principal","viewer"],t:"📑 Attendance → Daily record: any date, all schools together or each separately — summary, sections, absentees or every student. Print or Excel.",go:"#attend?at=day"},
