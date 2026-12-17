@@ -1461,7 +1461,7 @@ Object.assign(ACT,{
    · ✨ What's new since your last visit (blinking)  · 🧭 guided tour (Next / Back / Skip)  · 🪪 My job card (print recorded)
    · ⚠ due actions: blinking pill + centre action box until done  · 🔔 (optional) a notice in Messages for every request that needs approval
    ===================================================================== */
-const PV = "5.6";
+const PV = "5.6.1";
 (()=>{ const st=document.createElement("style"); st.textContent=`
 .pxm{position:relative;display:inline-block}.pxml{position:absolute;right:0;top:calc(100% + 6px);background:#fff;color:#0f1b33;min-width:270px;border-radius:12px;box-shadow:0 16px 40px rgba(10,26,54,.28);z-index:300;padding:6px;border-top:3px solid #c9a227;text-align:left}
 .pxml a,.pxml button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:9px 12px;border:0;background:none;color:#0f1b33!important;text-decoration:none;font:600 14px/1.3 inherit;border-radius:8px;cursor:pointer;box-shadow:none;min-height:0}
@@ -1507,7 +1507,7 @@ function pxMenuHtml(){ const n=pxNags().length;
    <div class="pxsec">${simpleOn()?"Only you see these now":"Go to"}</div>${pxList().map(([k,i,n,u])=>`<a href="${h(u)}" class="${k===PX.portal?"on":""}" role="menuitem">${i} ${h(n)}</a>`).join("")}
    <hr><div class="pxsec">For you</div><button data-pxa="job" role="menuitem">🪪 My job card</button><button data-pxa="new" role="menuitem">✨ What's new</button><button data-pxa="tour" role="menuitem">🧭 Tour of this portal</button>${n?`<button data-pxa="due" role="menuitem">⚠ Things due (${n})</button>`:""}</div></span>`; }
 document.addEventListener("click",e=>{ const b=e.target.closest("[data-pxm]"); const open=document.querySelector(".pxml:not([hidden])");
-  if(b){ e.preventDefault(); e.stopPropagation(); const l=b.parentElement.querySelector(".pxml"); const was=!l.hidden; document.querySelectorAll(".pxml").forEach(x=>x.hidden=true); l.hidden=was; return; }
+  if(b){ e.preventDefault(); e.stopPropagation(); const l=b.parentElement.querySelector(".pxml"); const was=!l.hidden; document.querySelectorAll(".pxml").forEach(x=>x.hidden=true); l.hidden=was; pxPlace(); return; }
   if(open&&!e.target.closest(".pxml")) open.hidden=true;
   const a=e.target.closest("[data-pxa]"); if(!a) return; e.preventDefault(); e.stopPropagation(); document.querySelectorAll(".pxml").forEach(x=>x.hidden=true);
   const k=a.dataset.pxa; if(k==="job") pxJobCard(); else if(k==="new") pxNewDlg(true); else if(k==="tour") pxTour(true); else if(k==="due") pxDueBox(true); else if(k==="jcprint") pxJcPrint(); },true);
@@ -1565,6 +1565,8 @@ const PX_NEW = [
   {v:"5.0",p:["staff","home"],r:["all"],t:"🗓 Leave: staff apply online, the Principal approves; clerks enter leave in bulk; leave can be read from an AMS file.",go:"#leave"},
   {v:"5.0",p:["staff","home"],r:["principal","clerk","superadmin","hq"],t:"✅ Staff certification now checks against the latest AMS file, and keeps reminding until done.",go:"#cert"},
   {v:"5.0",p:["hr","home"],r:["superadmin","hq","rd","da","principal","clerk","coord"],t:"🧑‍💼 HR & Talent is now its own portal, with Admin staff lists, promotions ladder, extra fields and 📈 Analysis & shortlisting.",go:"hr"},
+  {v:"5.6.1",p:["all"],r:["all"],t:"📱 The Portals ▾ menu now opens in the middle of the phone screen."},
+  {v:"5.6.1",p:["strength","home"],r:["superadmin","hq"],t:"🧩 Names of students deleted earlier are now really removed from the lists, the categories and the data bank count.",go:"#unplaced"},
   {v:"5.6",p:["strength","home"],r:["superadmin","hq","clerk","principal","viewer"],t:"📑 Attendance → Daily record: any date, all schools together or each separately — summary, sections, absentees or every student. Print or Excel.",go:"#attend?at=day"},
   {v:"5.6",p:["strength","home"],r:["superadmin","hq","clerk","principal","viewer"],t:"🗓 Attendance → Month sheet: every day of the month on one page.",go:"#attend?at=month"},
   {v:"5.6",p:["strength","home"],r:["all"],t:"🏖 Weekends (Sat, Sun) and holidays are shown in the attendance register.",go:"#attend?at=hol"},
@@ -1644,7 +1646,12 @@ function pxAfterRender(){ pxHeadPaint(); pxBarPaint(); if(!S.user||S.user.none||
     if(!P.tourAsked&&!Object.keys(tours).length&&PX.tour&&!document.querySelector("#modalRoot .modal")){ P.tourAsked=1; pxPrefSet({tourAsked:1}); setTimeout(pxTourAsk,600); return; }
     if(pxNewItems().length&&!sessionStorage.getItem("apeis_new_shown_"+PX.portal)&&!document.querySelector("#modalRoot .modal")){ sessionStorage.setItem("apeis_new_shown_"+PX.portal,"1"); setTimeout(()=>pxNewDlg(false),700); return; } }
   if(v!==pxNagView){ pxNagView=v; if(pxNags().length) setTimeout(()=>pxDueBox(false),900); } }
-function pxHeadPaint(){ if(!S.user||S.user.none) return; const x=pxMenuHtml(); for(const slot of document.querySelectorAll(".pxslot")){ const l=slot.querySelector(".pxml"), open=l&&!l.hidden; if(slot._x!==x){ slot.innerHTML=x; slot._x=x; if(open) slot.querySelector(".pxml").hidden=false; } } }
+/* v5.6.1: an open menu always stays on the screen — in the middle on a phone, pushed inside the edges on a computer, and scrolls if it is taller than the screen */
+function pxPlace(){ const l=document.querySelector(".pxml:not([hidden])"); if(!l) return; l.style.transform=""; l.style.maxHeight=""; l.style.maxWidth="calc(100vw - 16px)"; const vw=document.documentElement.clientWidth, vh=innerHeight, r=l.getBoundingClientRect(); if(!r.width) return;
+  const x=vw<=700?(vw-r.width)/2:Math.min(Math.max(r.left,8),vw-r.width-8), room=vh-r.top-10, y=Math.min(0,room-Math.min(r.height,300)), up=Math.max(y,8-r.top);   // little room below (phone held sideways): moved up
+  l.style.transform=`translate(${Math.round(x-r.left)}px,${Math.round(up)}px)`; l.style.maxHeight=(room-up)+"px"; l.style.overflowY="auto"; }
+addEventListener("resize",pxPlace);
+function pxHeadPaint(){ if(!S.user||S.user.none) return; const x=pxMenuHtml(); for(const slot of document.querySelectorAll(".pxslot")){ const l=slot.querySelector(".pxml"), open=l&&!l.hidden; if(slot._x!==x){ slot.innerHTML=x; slot._x=x; if(open){ slot.querySelector(".pxml").hidden=false; pxPlace(); } } } }
 async function pxStart(){ if(!S.user||S.user.none) return; await pxPrefs(); const P=PXU.p; if(!P.seen&&!P.tours){ /* first time ever: nothing is "new" for him */ P.seen={strength:PV,staff:PV,hr:PV,home:PV}; pxPrefSet({seen:P.seen}); } pxAfterRender(); }
 
 /* ---------------- 🔔 every request that waits for someone's approval also arrives in Messages ---------------- */

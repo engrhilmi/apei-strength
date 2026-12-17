@@ -70,7 +70,7 @@ tr.void td{text-decoration:line-through;opacity:.55}
 .pills{display:flex;flex-wrap:wrap;gap:6px}.pill{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:13.5px}.pill.on{background:var(--band);color:#fff;border-color:var(--band)}
 .secchip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:6px;padding:2px 4px 2px 8px;margin:2px;font-size:13px;background:var(--panel)}
 .secchip button{border:0;background:none;color:var(--red);cursor:pointer;font-weight:800;padding:2px 5px}.secchip button:disabled{color:var(--mute);cursor:not-allowed}
-.toast{position:fixed;right:16px;bottom:16px;z-index:99;background:#0f1b33;color:#fff;padding:11px 15px;border-radius:8px;font-weight:700;max-width:min(440px,90vw);opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+.toast{position:fixed;right:16px;bottom:16px;z-index:99;background:#0f1b33;color:#fff;padding:11px 15px;border-radius:8px;font-weight:700;max-width:min(440px,90vw);overflow-wrap:anywhere;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
 .toast.on{opacity:1;transform:none}.toast.err{background:#b3122a}
 .modal{position:fixed;inset:0;background:rgba(5,10,25,.55);z-index:90;display:flex;align-items:safe center;justify-content:center;padding:6vh 12px;overflow:auto}
 .modal>div{background:var(--panel);border-radius:12px;max-width:560px;width:100%;padding:18px;border:1px solid var(--line)}
@@ -707,6 +707,7 @@ const DEL = { __del:true };
 const INC = n => ({ __inc:n });                        // "add n to this number" inside a write                       // "remove this key" inside a deep-merge write
 const isPlain = o => o && typeof o==="object" && !Array.isArray(o) && o!==TS && o!==DEL && !(typeof o.toMillis==="function");
 function deepMerge(a, b, fix){ const o=isPlain(a)?{...a}:{}; for(const [k,v] of Object.entries(b)){ if(v===DEL) delete o[k]; else if(isPlain(v)&&"__inc" in v) o[k]=(Number(o[k])||0)+v.__inc; else if(isPlain(v)) o[k]=deepMerge(o[k],v,fix); else o[k]=fix(v); } return o; }
+async function freshStu(code){ const rows=await (DB.loadStudentsSrv?DB.loadStudentsSrv(code):DB.loadStudents(code)); S.stu[code]={rows,at:Date.now()}; return rows; }   // for clean-ups that delete: server answer or an error
 /* sync light: counts writes not yet confirmed by the server */
 const SYNC = { pending:0, last:Date.now(), err:"", online:navigator.onLine };
 function syncPaint(){ const el=document.getElementById("syncDot"); if(!el) return; const off=!navigator.onLine;
@@ -933,7 +934,7 @@ const Fire = {
     for (const x of early){ b.set(m.doc(db,x.col,x.id), this.conv(x.data), x.merge==="deep"?{merge:true}:x.merge?{mergeFields:Object.keys(x.data)}:{}); step(); }
     for (const x of ops.upd){ b.update(m.doc(db,x.col,x.id), this.conv(x.data)); step(); }
     for (const x of (ops.del||[])){ b.delete(m.doc(db,x.col,x.id)); step(); }
-    for (const x of late){ b.set(m.doc(db,x.col,x.id), this.conv(x.data), {merge:true}); step(); }
+    for (const x of late){ b.set(m.doc(db,x.col,x.id), this.conv(x.data), x.merge?{merge:true}:{}); step(); }   // v5.6.1: without merge the index is really replaced; merging kept the entries of deleted students for ever
     const by={}; for (const x of ops.inc) (by[x.school] ||= []).push(new m.FieldPath(x.f||"d",x.key), m.increment(x.n));
     for (const x of (ops.wait||[])) (by[x.school] ||= []).push(new m.FieldPath("w",x.cl), x.n);
     for (const [sc,args] of Object.entries(by)){ b.update(m.doc(db,"strength",sc), ...args); step(); }
@@ -941,9 +942,11 @@ const Fire = {
     SYNC.pending++; syncPaint();
     let done=0; const big=batches.length>2; if(big) SYNC.prog=`0 of ${batches.length}`;
     if(big) S.bulkBusy=true;
-    const p = (big ? (async()=>{ const last=batches.pop(); for(let i=0;i<batches.length;i+=4){ await Promise.all(batches.slice(i,i+4).map(x=>x.commit())); done=Math.min(i+4,batches.length); SYNC.prog=`${done} of ${batches.length+1}`; syncPaint(); if(!quiet) toast(`Saving… ${Math.round(done/(batches.length+1)*100)}%`); } await last.commit(); SYNC.prog=""; })().finally(()=>{ S.bulkBusy=false; if(S.bulkMissed){ S.bulkMissed=false; refresh(); } }) : Promise.all(batches.map(x=>x.commit()))).then(()=>{ SYNC.pending--; SYNC.last=Date.now(); SYNC.err=""; syncPaint(); }, e=>{ SYNC.pending--; SYNC.err=e.message; syncPaint(); fsFail(e); throw e; });
+    const p = (big ? (async()=>{ const last=batches.pop(); for(let i=0;i<batches.length;i+=4){ await Promise.all(batches.slice(i,i+4).map(x=>x.commit())); done=Math.min(i+4,batches.length); SYNC.prog=`${done} of ${batches.length+1}`; syncPaint(); if(!quiet) toast(`Saving… ${Math.round(done/(batches.length+1)*100)}%`); } await last.commit(); SYNC.prog=""; })().finally(()=>{ S.bulkBusy=false; if(S.bulkMissed){ S.bulkMissed=false; refresh(); } }) : Promise.all(batches.map(x=>x.commit()))).then(()=>{ SYNC.pending--; SYNC.last=Date.now(); SYNC.err=""; syncPaint(); }, e=>{ SYNC.pending--; if(e.code==="not-found"||/No document to update/i.test(e.message)){ SYNC.err=""; syncPaint(); const cs=[...new Set(ops.upd.filter(x=>x.col==="students").map(x=>idxFind(x.id)?.school).filter(Boolean))]; if(cs.length) setTimeout(()=>ghostSweep(cs,true),50);   // a record deleted earlier: not a sync problem
+        throw new Error("a record in this save was deleted earlier, so nothing from this save was kept. "+(cs.length?"The lists are being cleaned now; please try again in a minute.":"Press Refresh and try again.")); }
+      SYNC.err=e.message; syncPaint(); fsFail(e); throw e; });
     const r = big ? await p.then(()=>"ok") : await Promise.race([p.then(()=>"ok"), sleep(3500).then(()=>"slow")]);
-    if (r==="slow"){ if(!quiet) toast("Saved on this device — will sync when the connection returns."); p.catch(e=>toast("Sync FAILED: "+e.message,true)); }
+    if (r==="slow"){ if(!quiet) toast("Saved on this device — will sync when the connection returns."); p.catch(e=>toast("Not saved: "+e.message,true)); }
   },
   async fetchTx(from,to){
     const m=this.m; const q=m.query(m.collection(this.db,"transactions"), m.where("at",">=",m.Timestamp.fromMillis(from)), m.where("at","<=",m.Timestamp.fromMillis(to)), m.orderBy("at","desc"));
@@ -962,6 +965,8 @@ const Fire = {
   async reload(){ for(const k of Object.keys(S.stu)) delete S.stu[k]; S.asOfCache={}; S.txCache={};
     await Promise.race([this.check(), sleep(12000).then(()=>{ throw new Error("timeout"); })]); refresh(); },
   async repair(){ const m=this.m; try{ await m.terminate(this.db); }catch(e){} try{ await m.clearIndexedDbPersistence(this.db); }catch(e){ console.warn(e); } location.reload(); },
+  /* the register from the SERVER only: fails without internet, never answers from this device's saved copy */
+  async loadStudentsSrv(code){ const m=this.m; return (await m.getDocsFromServer(m.query(m.collection(this.db,"students"), m.where("school","==",code)))).docs.map(d=>({id:d.id,...d.data()})); },
   async loadStudents(code){ const m=this.m; return (await m.getDocs(m.query(m.collection(this.db,"students"), m.where("school","==",code)))).docs.map(d=>({id:d.id,...d.data()})); },
   async txByStudent(id){ const m=this.m; return (await m.getDocs(m.query(m.collection(this.db,"transactions"), m.where("studentId","==",id)))).docs.map(d=>{ const x={id:d.id,...d.data()}; x.atMs=toMs(x.at); return x; }).sort((a,b)=>tTime(b)-tTime(a)); },
   async bootstrap(name){
@@ -1795,8 +1800,8 @@ function sibModels(){ const F=sibFiltered(); return {name:"Siblings_APEIs",title
   models:[tbl("SIBLINGS IN APEIs",["#","Father","Father CNIC","Children","Name","School","Class – Sec","Adm No","Category"],F.flatMap((f,i)=>f.kids.map((x,j)=>({c:[j?"":String(i+1),j?"":parentOf(f.kids[0]),j?"":fmtCnic(f.k.slice(1)),j?"":String(f.kids.length),x.name,x.school,`${x.cl}-${x.sec}`,x.admNo,catLabel(x.cat)]}))))]}; }
 
 /* ---------- rebuild the search index from the data bank (Super Admin, Setup → Backup & data) ---------- */
-async function rebuildIdx(){ let n=0; const bad=[]; for(const s of schoolList(true)){ try{ const R=await ensureStu(s.code,true); const i={}; for(const r of R){ i[r.id]=idxArr(r); n++; }
-    await DB.apply({set:[{col:"stuIdx",id:s.code,data:{i},_idx:1}],upd:[],inc:[]},true); }catch(e){ bad.push(s.code+": "+e.message); } }
+async function rebuildIdx(){ let n=0; const bad=[]; for(const s of schoolList(true)){ try{ const was=Object.keys(S.idx?.[s.code]||{}), R=await freshStu(s.code); const i={}; for(const id of was) i[id]=DEL; for(const r of R){ i[r.id]=idxArr(r); n++; }   // deleted students are taken out; an entry made meanwhile on another computer stays
+    await DB.apply({set:[{col:"stuIdx",id:s.code,data:{i},merge:"deep",_idx:1}],upd:[],inc:[]},true); }catch(e){ bad.push(s.code+": "+e.message); } }
   toast(bad.length?`Search index: ${bad.join("; ")}`:`Search index rebuilt: ${nf(n)} students in ${schoolList(true).length} schools.`, !!bad.length); return !bad.length; }
 
 /* =====================================================================
@@ -7192,12 +7197,13 @@ function myRetHtml(){ const R=myReturned(); return R.length?`<div class="panel" 
    The "not categorised" list, search and drill-downs read the small index (stuIdx). Records deleted in bulk could stay in it.
    When such a list is shown (or a record page finds nothing), that school's register is read once and its index rewritten from it. */
 const GS={};
-async function ghostSweep(codes, force){ if(!(canDecide()||isSA())) return 0; const out={}; let tot=0;
+async function ghostSweep(codes, force){ if(!(canDecide()||isSA())){ if(role()!=="clerk") return 0; codes=codes.filter(c=>c===me().school); } const out={}; let tot=0;
   for(const c of codes){ if(!c||!S.schools[c]) continue; if(!force&&GS[c]&&Date.now()-GS[c]<600000) continue; GS[c]=Date.now();
-    let live; try{ live=await ensureStu(c,true); }catch(e){ continue; }          // could not read the register → change nothing
-    const ids=new Set(live.map(r=>r.id)), ix=S.idx?.[c]||{}, g=Object.keys(ix).filter(id=>!ids.has(id)), miss=live.filter(r=>!ix[r.id]).length;
-    if(!g.length&&!miss) continue; const i={}; for(const r of live) i[r.id]=idxArr(r);
-    try{ await DB.apply({set:[{col:"stuIdx",id:c,data:{i},_idx:1}],upd:[],inc:[]},true); if(S.idx) S.idx={...S.idx,[c]:i}; if(g.length){ out[c]=g.length; tot+=g.length; } }catch(e){} }
+    const ix=S.idx?.[c]||{}; let live; try{ live=await freshStu(c); }catch(e){ continue; }          // could not read the register from the server → change nothing. The index is taken BEFORE the register, so a student added meanwhile is never removed
+    if(!live.length&&Object.keys(ix).length>20) continue;          // an empty answer for a full school is not trusted
+    const ids=new Set(live.map(r=>r.id)), g=Object.keys(ix).filter(id=>!ids.has(id)), miss=live.filter(r=>!ix[r.id]).length;
+    if(!g.length&&!miss) continue; const i={}; for(const id of g) i[id]=DEL; for(const r of live) if(!ix[r.id]) i[r.id]=idxArr(r);
+    try{ await DB.apply({set:[{col:"stuIdx",id:c,data:{i},merge:"deep",_idx:1}],upd:[],inc:[]},true); if(S.idx){ const z={...S.idx[c]}; for(const [k,v] of Object.entries(i)) if(v===DEL) delete z[k]; else z[k]=v; S.idx={...S.idx,[c]:z}; } if(g.length){ out[c]=g.length; tot+=g.length; } }catch(e){} }
   if(tot){ toast(`${tot} leftover entr${tot>1?"ies":"y"} of students deleted earlier (${Object.entries(out).map(([c,k])=>c+" "+k).join(", ")}) removed from the lists.`); refresh(); }
   return tot; }
 { const o=nocatHtml; nocatHtml=function(codes){ const R=nocatRows().filter(r=>codes.includes(r.school)); if(R.length) setTimeout(()=>ghostSweep([...new Set(R.map(r=>r.school))]),50); return o(codes); }; }
@@ -7362,7 +7368,7 @@ PT.push({k:"school", name:"School Portal (in preparation)", icon:"🏫", desc:"S
    · ✨ What's new since your last visit (blinking)  · 🧭 guided tour (Next / Back / Skip)  · 🪪 My job card (print recorded)
    · ⚠ due actions: blinking pill + centre action box until done  · 🔔 (optional) a notice in Messages for every request that needs approval
    ===================================================================== */
-const PV = "5.6";
+const PV = "5.6.1";
 (()=>{ const st=document.createElement("style"); st.textContent=`
 .pxm{position:relative;display:inline-block}.pxml{position:absolute;right:0;top:calc(100% + 6px);background:#fff;color:#0f1b33;min-width:270px;border-radius:12px;box-shadow:0 16px 40px rgba(10,26,54,.28);z-index:300;padding:6px;border-top:3px solid #c9a227;text-align:left}
 .pxml a,.pxml button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:9px 12px;border:0;background:none;color:#0f1b33!important;text-decoration:none;font:600 14px/1.3 inherit;border-radius:8px;cursor:pointer;box-shadow:none;min-height:0}
@@ -7408,7 +7414,7 @@ function pxMenuHtml(){ const n=pxNags().length;
    <div class="pxsec">${simpleOn()?"Only you see these now":"Go to"}</div>${pxList().map(([k,i,n,u])=>`<a href="${h(u)}" class="${k===PX.portal?"on":""}" role="menuitem">${i} ${h(n)}</a>`).join("")}
    <hr><div class="pxsec">For you</div><button data-pxa="job" role="menuitem">🪪 My job card</button><button data-pxa="new" role="menuitem">✨ What's new</button><button data-pxa="tour" role="menuitem">🧭 Tour of this portal</button>${n?`<button data-pxa="due" role="menuitem">⚠ Things due (${n})</button>`:""}</div></span>`; }
 document.addEventListener("click",e=>{ const b=e.target.closest("[data-pxm]"); const open=document.querySelector(".pxml:not([hidden])");
-  if(b){ e.preventDefault(); e.stopPropagation(); const l=b.parentElement.querySelector(".pxml"); const was=!l.hidden; document.querySelectorAll(".pxml").forEach(x=>x.hidden=true); l.hidden=was; return; }
+  if(b){ e.preventDefault(); e.stopPropagation(); const l=b.parentElement.querySelector(".pxml"); const was=!l.hidden; document.querySelectorAll(".pxml").forEach(x=>x.hidden=true); l.hidden=was; pxPlace(); return; }
   if(open&&!e.target.closest(".pxml")) open.hidden=true;
   const a=e.target.closest("[data-pxa]"); if(!a) return; e.preventDefault(); e.stopPropagation(); document.querySelectorAll(".pxml").forEach(x=>x.hidden=true);
   const k=a.dataset.pxa; if(k==="job") pxJobCard(); else if(k==="new") pxNewDlg(true); else if(k==="tour") pxTour(true); else if(k==="due") pxDueBox(true); else if(k==="jcprint") pxJcPrint(); },true);
@@ -7466,6 +7472,8 @@ const PX_NEW = [
   {v:"5.0",p:["staff","home"],r:["all"],t:"🗓 Leave: staff apply online, the Principal approves; clerks enter leave in bulk; leave can be read from an AMS file.",go:"#leave"},
   {v:"5.0",p:["staff","home"],r:["principal","clerk","superadmin","hq"],t:"✅ Staff certification now checks against the latest AMS file, and keeps reminding until done.",go:"#cert"},
   {v:"5.0",p:["hr","home"],r:["superadmin","hq","rd","da","principal","clerk","coord"],t:"🧑‍💼 HR & Talent is now its own portal, with Admin staff lists, promotions ladder, extra fields and 📈 Analysis & shortlisting.",go:"hr"},
+  {v:"5.6.1",p:["all"],r:["all"],t:"📱 The Portals ▾ menu now opens in the middle of the phone screen."},
+  {v:"5.6.1",p:["strength","home"],r:["superadmin","hq"],t:"🧩 Names of students deleted earlier are now really removed from the lists, the categories and the data bank count.",go:"#unplaced"},
   {v:"5.6",p:["strength","home"],r:["superadmin","hq","clerk","principal","viewer"],t:"📑 Attendance → Daily record: any date, all schools together or each separately — summary, sections, absentees or every student. Print or Excel.",go:"#attend?at=day"},
   {v:"5.6",p:["strength","home"],r:["superadmin","hq","clerk","principal","viewer"],t:"🗓 Attendance → Month sheet: every day of the month on one page.",go:"#attend?at=month"},
   {v:"5.6",p:["strength","home"],r:["all"],t:"🏖 Weekends (Sat, Sun) and holidays are shown in the attendance register.",go:"#attend?at=hol"},
@@ -7545,7 +7553,12 @@ function pxAfterRender(){ pxHeadPaint(); pxBarPaint(); if(!S.user||S.user.none||
     if(!P.tourAsked&&!Object.keys(tours).length&&PX.tour&&!document.querySelector("#modalRoot .modal")){ P.tourAsked=1; pxPrefSet({tourAsked:1}); setTimeout(pxTourAsk,600); return; }
     if(pxNewItems().length&&!sessionStorage.getItem("apeis_new_shown_"+PX.portal)&&!document.querySelector("#modalRoot .modal")){ sessionStorage.setItem("apeis_new_shown_"+PX.portal,"1"); setTimeout(()=>pxNewDlg(false),700); return; } }
   if(v!==pxNagView){ pxNagView=v; if(pxNags().length) setTimeout(()=>pxDueBox(false),900); } }
-function pxHeadPaint(){ if(!S.user||S.user.none) return; const x=pxMenuHtml(); for(const slot of document.querySelectorAll(".pxslot")){ const l=slot.querySelector(".pxml"), open=l&&!l.hidden; if(slot._x!==x){ slot.innerHTML=x; slot._x=x; if(open) slot.querySelector(".pxml").hidden=false; } } }
+/* v5.6.1: an open menu always stays on the screen — in the middle on a phone, pushed inside the edges on a computer, and scrolls if it is taller than the screen */
+function pxPlace(){ const l=document.querySelector(".pxml:not([hidden])"); if(!l) return; l.style.transform=""; l.style.maxHeight=""; l.style.maxWidth="calc(100vw - 16px)"; const vw=document.documentElement.clientWidth, vh=innerHeight, r=l.getBoundingClientRect(); if(!r.width) return;
+  const x=vw<=700?(vw-r.width)/2:Math.min(Math.max(r.left,8),vw-r.width-8), room=vh-r.top-10, y=Math.min(0,room-Math.min(r.height,300)), up=Math.max(y,8-r.top);   // little room below (phone held sideways): moved up
+  l.style.transform=`translate(${Math.round(x-r.left)}px,${Math.round(up)}px)`; l.style.maxHeight=(room-up)+"px"; l.style.overflowY="auto"; }
+addEventListener("resize",pxPlace);
+function pxHeadPaint(){ if(!S.user||S.user.none) return; const x=pxMenuHtml(); for(const slot of document.querySelectorAll(".pxslot")){ const l=slot.querySelector(".pxml"), open=l&&!l.hidden; if(slot._x!==x){ slot.innerHTML=x; slot._x=x; if(open){ slot.querySelector(".pxml").hidden=false; pxPlace(); } } } }
 async function pxStart(){ if(!S.user||S.user.none) return; await pxPrefs(); const P=PXU.p; if(!P.seen&&!P.tours){ /* first time ever: nothing is "new" for him */ P.seen={strength:PV,staff:PV,hr:PV,home:PV}; pxPrefSet({seen:P.seen}); } pxAfterRender(); }
 
 /* ---------------- 🔔 every request that waits for someone's approval also arrives in Messages ---------------- */
@@ -7922,19 +7935,22 @@ VIEWS.unplaced={ shell:()=>`<div id="upWhy"></div><div id="upBody"></div>`, regi
     return `<div class="panel"><h2>🧩 Why Strength, Categories and Data bank can differ</h2><p class="hint" style="margin-top:0"><b>Current strength</b> adds up the sections that exist in Setup. <b>Categories</b> and the <b>Data bank</b> count every student on roll, even if the section written in the record does not exist in Setup. So a wrong or blank section makes strength smaller than the other two.${R.some(x=>x.src==="sheet")?" A school that counts from the <b>sheet</b> uses the loaded sheet plus entries, so it can also differ from its data bank.":""}</p>
      <div class="scroll"><table><tr><th>School</th><th>Strength counts from</th><th class="n">Current strength</th><th class="n">Categories</th><th class="n">Data bank (on roll)</th><th class="n">Not in a section</th><th class="n">Data bank − strength</th></tr>${R.map(x=>`<tr><td><b>${h(x.c)}</b> <span class="mute">${h(x.n)}</span></td><td>${x.src==="bank"?"🗂 Data bank":"📄 Sheet + entries"}</td><td class="n">${nf(x.str)}</td><td class="n">${nf(x.cat)}</td><td class="n">${nf(x.bk)}</td><td class="n ${x.up?"neg":""}">${x.up?nf(x.up):"–"}</td><td class="n">${sg(x.bk-x.str)}</td></tr>`).join("")}
       <tr class="tot"><td>${h(L("gtotal"))}</td><td></td><td class="n">${nf(T.str)}</td><td class="n">${nf(T.cat)}</td><td class="n">${nf(T.bk)}</td><td class="n">${nf(T.up)}</td><td class="n">${sgt(T.bk-T.str)}</td></tr></table></div></div>`; },
-  upBody(){ const R=[...unplaced()].sort((a,b)=>a.school.localeCompare(b.school)||String(a.cl).localeCompare(String(b.cl),undefined,{numeric:true})||String(a.name).localeCompare(String(b.name))), ed=canDecide(); if(!R.length) return `<div class="panel"><p style="color:var(--ok);font-weight:600;margin:0">✓ Every student on roll is in a section that exists in Setup.</p></div>`;
+  upBody(){ const G=[...new Set(unplaced().map(r=>r.school))]; if(G.length) setTimeout(()=>ghostSweep(G),50);   // leftovers of deleted students are taken off first
+    const R=[...unplaced()].sort((a,b)=>a.school.localeCompare(b.school)||String(a.cl).localeCompare(String(b.cl),undefined,{numeric:true})||String(a.name).localeCompare(String(b.name))), ed=canDecide(); if(!R.length) return `<div class="panel"><p style="color:var(--ok);font-weight:600;margin:0">✓ Every student on roll is in a section that exists in Setup.</p></div>`;
     const ng=R.filter(r=>upGuess(r)).length;
     return `<div class="panel"><div class="ph"><h2>${nf(R.length)} student${R.length>1?"s":""} on roll, not in a section of Setup</h2>${ed?`<div class="pills">${ng?`<button class="btn s" data-act="upTick">Tick the ${ng} with a suggestion</button>`:""}<button class="btn p" data-act="upSave">💾 Save ticked</button></div>`:""}</div>
      <p class="hint" style="margin-top:0">${ed?"Choose the right section, tick the student and press Save. If the section really exists but is missing in Setup, add it there instead (Setup → Schools & sections) and these students are counted at once. Every change is kept in the record's history.":"Click a name to open the record and correct the section."}</p>
      <div class="scroll"><table><tr>${ed?"<th></th>":""}<th>#</th><th>School</th><th>Adm No</th><th>Name</th><th>Father</th><th>Class – section as written</th>${ed?"<th>Right section</th>":""}</tr>${R.slice(0,500).map((r,i)=>{ const g=ed?upGuess(r):""; return `<tr>${ed?`<td><input type="checkbox" data-up="${h(r.id)}" ${g?'data-g="1"':""} style="width:18px;height:18px"></td>`:""}<td class="mute">${i+1}</td><td>${h(r.school)}</td><td>${h(r.admNo||"")}</td><td><b class="dn" data-act="openStu" data-id="${h(r.id)}">${h(r.name)}</b></td><td>${h(r.father||"")}</td><td class="neg">${h(r.cl||"(no class)")} – ${h(r.sec||"(blank)")}</td>${ed?`<td><select class="in" data-upsec style="min-width:130px"><option value="">— choose —</option>${csOptions(r.school).map(o=>`<option value="${h(o.cl+"|"+o.s)}" ${g===o.cl+"|"+o.s?"selected":""}>${h(o.label)}</option>`).join("")}</select></td>`:""}</tr>`; }).join("")}</table></div>${R.length>500?`<p class="mini mute">Showing the first 500.</p>`:""}</div>`; } } };
 Object.assign(EXTRA_ACT,{
   upTick: () => document.querySelectorAll('[data-up][data-g]').forEach(x=>x.checked=true),
-  upSave: async el => { if(!canDecide()) return; const ops=opsNew(), bad=[]; let n=0;
-    for(const x of document.querySelectorAll("[data-up]:checked")){ const r=idxFind(x.dataset.up), v=x.closest("tr").querySelector("[data-upsec]").value; if(!r) continue; if(!v){ bad.push(r.name); continue; } const i=v.lastIndexOf("|"), cl=v.slice(0,i), sec=v.slice(i+1), ch=[]; if(cl!==r.cl) ch.push({k:"cl",l:"Class",from:r.cl||"",to:cl}); if(sec!==r.sec) ch.push({k:"sec",l:"Section",from:r.sec||"",to:sec}); if(!ch.length) continue;
+  upSave: async el => { if(!canDecide()) return; const ops=opsNew(), bad=[]; let n=0, gone=0;
+    const K=[...document.querySelectorAll("[data-up]:checked")].map(x=>({r:idxFind(x.dataset.up),v:x.closest("tr").querySelector("[data-upsec]").value})).filter(k=>k.r);
+    if(K.length&&!K.some(k=>!k.v)){ el.disabled=true; const cs=[...new Set(K.map(k=>k.r.school))]; await ghostSweep(cs,true); for(const k of K){ const L=S.stu[k.r.school]?.rows; k.gone=!!L&&!L.some(y=>y.id===k.r.id); } el.disabled=false; }
+    for(const {r,v,gone:z} of K){ if(z){ gone++; continue; } if(!v){ bad.push(r.name); continue; } const i=v.lastIndexOf("|"), cl=v.slice(0,i), sec=v.slice(i+1), ch=[]; if(cl!==r.cl) ch.push({k:"cl",l:"Class",from:r.cl||"",to:cl}); if(sec!==r.sec) ch.push({k:"sec",l:"Section",from:r.sec||"",to:sec}); if(!ch.length) continue;
       ops.upd.push({col:"students",id:r.id,data:{cl,sec,updatedAt:TS,updatedBy:me().name||""}});
       ops.set.push({col:"edits",id:newId(),data:{stuId:r.id,school:r.school,stuName:r.name,admNo:r.admNo||"",changes:ch,at:TS,day:isoDay(Date.now()),by:me().uid,byName:me().name||"",role:role()}}); n++; }
-    if(bad.length) return toast("Choose the section for: "+bad.slice(0,4).join(", ")+(bad.length>4?" …":""),true); if(!n) return toast("Tick students first.",true);
-    el.disabled=true; try{ await DB.apply(ops); bankPublish(); audit("Students placed in a section",n+" student(s)"); toast(`${n} student${n>1?"s":""} placed.`); }catch(e){ toast("Not saved — "+e.message,true); } renderView(); } });
+    if(bad.length) return toast("Choose the section for: "+bad.slice(0,4).join(", ")+(bad.length>4?" …":""),true); if(!n){ if(gone){ renderView(); return toast(`${gone} of the ticked names ${gone>1?"were":"was"} deleted from the register earlier and ${gone>1?"are":"is"} now off this list.`); } return toast("Tick students first.",true); }
+    el.disabled=true; try{ await DB.apply(ops); bankPublish(); audit("Students placed in a section",n+" student(s)"); toast(`${n} student${n>1?"s":""} placed.${gone?` ${gone} deleted earlier, now off this list.`:""}`); }catch(e){ toast("Not saved — "+e.message,true); } renderView(); } });
 document.addEventListener("change",e=>{ if(e.target.dataset?.upsec!==undefined){ const x=e.target.closest("tr")?.querySelector("[data-up]"); if(x) x.checked=!!e.target.value; } });
 /* dashboard: say it on the box itself */
 { const o=kpiHtml; kpiHtml=function(codes,...a){ let x=o.call(this,codes,...a); const n=unplaced().filter(r=>codes.includes(r.school)).length; if(!n||role()==="teacher") return x;
