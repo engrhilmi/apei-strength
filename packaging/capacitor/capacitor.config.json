@@ -1,0 +1,8 @@
+{
+  "appId": "com.apeis.strength.demo",
+  "appName": "APEIs Strength Portal",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,114 @@
+name: Build EXE + APK
+
+# Run from the Actions tab (choose the options), then download the finished
+# Windows .exe and Android .apk from the run's "Artifacts" section.
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Which copy to build"
+        type: choice
+        options: [demo, full]
+        default: demo
+      dataset:
+        description: "demo only: sample data"
+        type: choice
+        options: [multi, single]
+        default: multi
+      days:
+        description: "demo only: trial length in days"
+        default: "30"
+      kill_url:
+        description: "demo only: URL of your hosted licenses.json (optional)"
+        default: ""
+      contact:
+        description: "demo only: who the lock screen says to contact"
+        default: "the owner of this software"
+      owner:
+        description: "full only: copyright owner name"
+        default: "APEIs"
+      firebase_config:
+        description: "full only: paste a buyer's Firebase config JSON to bake in (leave blank = buyer connects their own)"
+        default: ""
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, kind: exe }
+          - { os: ubuntu-latest,  kind: apk }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+
+      - name: Install build tools (terser for the full build)
+        run: npm install --no-audit --no-fund terser@5
+
+      - name: Decide output dir
+        id: cfg
+        shell: bash
+        run: |
+          if [ "${{ matrix.kind }}" = "exe" ]; then echo "dir=packaging/electron/app" >> $GITHUB_OUTPUT;
+          else echo "dir=packaging/capacitor/www" >> $GITHUB_OUTPUT; fi
+
+      - name: Build the web app (demo)
+        if: inputs.variant == 'demo'
+        run: node build/make-demo.js --dataset=${{ inputs.dataset }} --days=${{ inputs.days }} --kill-url="${{ inputs.kill_url }}" --contact="${{ inputs.contact }}" --out=${{ steps.cfg.outputs.dir }}/index.html
+
+      - name: Write baked Firebase config (full, optional)
+        if: inputs.variant == 'full' && inputs.firebase_config != ''
+        shell: bash
+        run: printf '%s' '${{ inputs.firebase_config }}' > buyer-fb.json
+
+      - name: Build the web app (full, baked Firebase)
+        if: inputs.variant == 'full' && inputs.firebase_config != ''
+        run: node build/make-full.js --firebase=buyer-fb.json --owner="${{ inputs.owner }}" --out=${{ steps.cfg.outputs.dir }}/index.html
+
+      - name: Build the web app (full, buyer connects own)
+        if: inputs.variant == 'full' && inputs.firebase_config == ''
+        run: node build/make-full.js --owner="${{ inputs.owner }}" --out=${{ steps.cfg.outputs.dir }}/index.html
+
+      - name: Stage icons + manifest
+        run: node build/stage.js ${{ steps.cfg.outputs.dir }}
+
+      # ---- Windows EXE ----
+      - name: Package portable EXE
+        if: matrix.kind == 'exe'
+        working-directory: packaging/electron
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win portable
+      - uses: actions/upload-artifact@v4
+        if: matrix.kind == 'exe'
+        with:
+          name: APEIs-Strength-${{ inputs.variant }}-exe
+          path: dist/exe/*.exe
+
+      # ---- Android APK ----
+      - uses: actions/setup-java@v4
+        if: matrix.kind == 'apk'
+        with: { distribution: "temurin", java-version: "17" }
+      - uses: android-actions/setup-android@v3
+        if: matrix.kind == 'apk'
+      - name: Build APK
+        if: matrix.kind == 'apk'
+        working-directory: packaging/capacitor
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - name: Collect APK
+        if: matrix.kind == 'apk'
+        run: |
+          mkdir -p dist/apk
+          cp packaging/capacitor/android/app/build/outputs/apk/debug/app-debug.apk "dist/apk/APEIs-Strength.apk"
+      - uses: actions/upload-artifact@v4
+        if: matrix.kind == 'apk'
+        with:
+          name: APEIs-Strength-${{ inputs.variant }}-apk
+          path: dist/apk/*.apk

@@ -1,0 +1,35 @@
+{
+  "name": "apeis-strength-demo",
+  "productName": "APEIs Strength Portal",
+  "version": "1.0.0",
+  "description": "APEIs Strength Portal — evaluation copy",
+  "main": "main.js",
+  "author": "APEIs",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "dist": "electron-builder"
+  },
+  "build": {
+    "appId": "com.apeis.strength.demo",
+    "productName": "APEIs Strength Portal",
+    "directories": {
+      "output": "../../dist/exe"
+    },
+    "files": [
+      "main.js",
+      "app/**/*"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "app/icon-512.png"
+    },
+    "portable": {
+      "artifactName": "APEIs-Strength.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  }
+}

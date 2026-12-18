@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APEIs Licence Manager</title>
+<style>
+  :root{ --blue:#0b1f4b; --red:#b00020; --line:#d9deea; --ink:#17203a; --mut:#6b7591; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,"Segoe UI",Arial;color:#17203a;background:#eef1f7}
+  header{background:var(--blue);color:#fff;padding:16px 20px}
+  header h1{margin:0;font-size:19px;font-weight:800}
+  header p{margin:4px 0 0;opacity:.8;font-size:13px}
+  main{max-width:1000px;margin:18px auto;padding:0 16px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+  h2{font-size:15px;margin:0 0 12px}
+  label{display:block;font-size:12px;font-weight:600;color:#44506d;margin:8px 0 3px}
+  input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+  .row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .btn{border:0;border-radius:8px;padding:8px 14px;font:600 13px system-ui;cursor:pointer}
+  .btn.p{background:var(--blue);color:#fff}
+  .btn.r{background:var(--red);color:#fff}
+  .btn.s{background:#eef1f7;color:#17203a;border:1px solid var(--line)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{font-size:11px;text-transform:uppercase;color:#6b7591;letter-spacing:.03em}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+  .ok{background:#e6f5ec;color:#1b7a44}
+  .dead{background:#fde7ea;color:#b00020}
+  .mut{color:#6b7591}
+  textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:8px;padding:10px;font:12px ui-monospace,Consolas,monospace}
+  .hint{font-size:12px;color:#6b7591;line-height:1.5}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+  code{background:#eef1f7;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>APEIs Licence Manager</h1>
+  <p>Issue, revoke and expire the copies you hand out. Everything stays in this browser; you export one <code>licenses.json</code> to host.</p>
+</header>
+<main>
+  <div class="card">
+    <h2>Add / issue a copy</h2>
+    <div class="row">
+      <div><label>Licence id (from the build)</label><input id="id" placeholder="DEMO-XXXX-XXXX"></div>
+      <div><label>Given to (your note)</label><input id="who" placeholder="Greenfield School — Mr Khan"></div>
+      <div><label>Expires on (optional)</label><input id="exp" type="date"></div>
+    </div>
+    <div class="bar">
+      <button class="btn p" id="add">Add to list</button>
+      <span class="hint">The id is printed when you run the build, and sits inside the file as <code>licenseId</code>.</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Issued copies</h2>
+    <table id="tbl"><thead><tr><th>Licence id</th><th>Given to</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody></tbody></table>
+    <p class="hint" id="empty">No copies yet. Add one above, or paste an existing <code>licenses.json</code> below and load it.</p>
+  </div>
+
+  <div class="card">
+    <h2>Publish — the <code>licenses.json</code> you host</h2>
+    <p class="hint">Upload this file to the URL you set as <code>killUrl</code> in the build. Every demo checks it when it has internet; a revoked or past-expiry id locks on its next open. Re-upload whenever you change something here.</p>
+    <textarea id="json" readonly></textarea>
+    <div class="bar">
+      <button class="btn p" id="dl">Download licenses.json</button>
+      <button class="btn s" id="copy">Copy</button>
+      <button class="btn s" id="load">Load from pasted JSON</button>
+      <span class="hint" id="msg"></span>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+var KEY="apeis_licences_v1";
+function load(){ try{ return JSON.parse(localStorage.getItem(KEY))||[]; }catch(e){ return []; } }
+function save(a){ try{ localStorage.setItem(KEY, JSON.stringify(a)); }catch(e){} }
+var rows = load();
+
+function dayToMs(d){ if(!d) return null; var t=new Date(d+"T23:59:59"); return isNaN(t)?null:t.getTime(); }
+function msToDay(ms){ if(!ms) return ""; var d=new Date(ms); return d.toISOString().slice(0,10); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];}); }
+
+function expired(r){ return r.expires && Date.now() > r.expires; }
+function dead(r){ return !!r.revoked || expired(r); }
+
+function render(){
+  var tb=document.querySelector("#tbl tbody"); tb.innerHTML="";
+  document.getElementById("empty").style.display = rows.length ? "none" : "block";
+  rows.forEach(function(r,i){
+    var tr=document.createElement("tr");
+    var status = r.revoked ? '<span class="pill dead">revoked</span>'
+      : expired(r) ? '<span class="pill dead">expired</span>'
+      : '<span class="pill ok">active</span>';
+    tr.innerHTML =
+      '<td><code>'+esc(r.id)+'</code></td>'+
+      '<td>'+esc(r.who||"")+'</td>'+
+      '<td>'+(r.expires?esc(msToDay(r.expires)):'<span class="mut">—</span>')+'</td>'+
+      '<td>'+status+'</td>'+
+      '<td style="white-space:nowrap;text-align:right">'+
+        '<button class="btn '+(r.revoked?'s':'r')+'" data-k="rev" data-i="'+i+'">'+(r.revoked?'Un-revoke':'Revoke')+'</button> '+
+        '<button class="btn s" data-k="del" data-i="'+i+'">Delete</button></td>';
+    tb.appendChild(tr);
+  });
+  var pub = { revoked: [], expires: {} };
+  rows.forEach(function(r){ if(r.revoked) pub.revoked.push(r.id); if(r.expires) pub.expires[r.id]=r.expires; });
+  document.getElementById("json").value = JSON.stringify(pub, null, 2);
+}
+
+document.getElementById("add").onclick=function(){
+  var id=document.getElementById("id").value.trim();
+  if(!id){ alert("Enter the licence id from the build."); return; }
+  if(rows.some(function(r){return r.id===id;})){ alert("That id is already in the list."); return; }
+  rows.push({ id:id, who:document.getElementById("who").value.trim(), expires:dayToMs(document.getElementById("exp").value), revoked:false });
+  save(rows); document.getElementById("id").value=""; document.getElementById("who").value=""; document.getElementById("exp").value=""; render();
+};
+document.querySelector("#tbl").onclick=function(e){
+  var b=e.target.closest("button"); if(!b) return;
+  var i=+b.dataset.i;
+  if(b.dataset.k==="rev"){ rows[i].revoked=!rows[i].revoked; }
+  if(b.dataset.k==="del"){ if(!confirm("Remove this copy from the list? (It will no longer appear in the published file.)")) return; rows.splice(i,1); }
+  save(rows); render();
+};
+document.getElementById("dl").onclick=function(){
+  var blob=new Blob([document.getElementById("json").value],{type:"application/json"});
+  var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="licenses.json"; a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+};
+document.getElementById("copy").onclick=function(){
+  var t=document.getElementById("json"); t.removeAttribute("readonly"); t.select();
+  try{ document.execCommand("copy"); document.getElementById("msg").textContent="Copied."; }catch(e){}
+  t.setAttribute("readonly","");
+};
+document.getElementById("load").onclick=function(){
+  var txt=prompt("Paste a licenses.json to merge its revoked/expires into this list:");
+  if(!txt) return;
+  try{
+    var j=JSON.parse(txt), rev=j.revoked||[], exp=j.expires||{};
+    var ids={}; rows.forEach(function(r){ids[r.id]=r;});
+    rev.forEach(function(id){ if(ids[id]) ids[id].revoked=true; else rows.push({id:id,who:"",expires:exp[id]||null,revoked:true}); });
+    Object.keys(exp).forEach(function(id){ if(ids[id]) ids[id].expires=exp[id]; else if(!rev.indexOf(id)>=0) rows.push({id:id,who:"",expires:exp[id],revoked:false}); });
+    save(rows); render(); document.getElementById("msg").textContent="Loaded.";
+  }catch(e){ alert("That is not valid JSON."); }
+};
+render();
+</script>
+</body>
+</html>
