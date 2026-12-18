@@ -1,6 +1,6 @@
 {
   "name": "apeis-strength-demo",
-  "productName": "APEIs Strength Portal (Demo)",
+  "productName": "APEIs Strength Portal",
   "version": "1.0.0",
   "description": "APEIs Strength Portal — evaluation copy",
   "main": "main.js",
@@ -12,7 +12,7 @@
   },
   "build": {
     "appId": "com.apeis.strength.demo",
-    "productName": "APEIs Strength Portal (Demo)",
+    "productName": "APEIs Strength Portal",
     "directories": {
       "output": "../../dist/exe"
     },
@@ -25,7 +25,7 @@
       "icon": "app/icon-512.png"
     },
     "portable": {
-      "artifactName": "APEIs-Strength-Demo.exe"
+      "artifactName": "APEIs-Strength.exe"
     }
   },
   "devDependencies": {
