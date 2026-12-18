@@ -439,13 +439,15 @@ const DEMO = !FIREBASE_CONFIG.apiKey || FIREBASE_CONFIG.apiKey.startsWith("PASTE
 /* ===== APEIs shareable build: trial lock (baked-in date + online off-switch) ===== */
 const SHAREBUILD = {
   type: "demo",                 // "demo" = view-only trial
-  expires: 1800165539548,          // hard expiry (ms since epoch), baked into the file
-  licenseId: "DEMO-55ZL-CYTJ",
-  // Online off-switch (optional). Create a SEPARATE Firebase project that holds
-  // ONLY licence flags (never any school data), put its id here, and add a doc at
-  //   licenses/DEMO-55ZL-CYTJ  with fields { active:boolean, expires:number(ms) }
-  // Set active=false (or expires in the past) to kill THIS copy at its next online open.
-  // Leave "" to rely on the baked-in date only.
+  expires: 1800166717192,          // hard expiry (ms since epoch), baked into the file
+  licenseId: "DEMO-CS5N-LQZS",
+  // --- Online off-switch (optional; leave both blank to use the baked-in date only) ---
+  // EASIEST: host a small JSON file anywhere you control (a static host, GitHub Pages,
+  // your website) and put its URL here. Use the Licence Manager tool to produce it:
+  //   { "revoked": ["DEMO-CS5N-LQZS"], "expires": { "DEMO-CS5N-LQZS": 1737849600000 } }
+  // List a copy's id under "revoked" to kill it, or give it an earlier "expires".
+  killUrl: "",
+  // ALTERNATIVE: a separate Firebase project id holding licenses/<id> {active,expires}.
   licenseProject: "",
   contact: "the owner of this software"
 };
@@ -469,16 +471,27 @@ const TRIAL = (function(){
   if(now > SHAREBUILD.expires) api.dead=true;                  // past the baked-in date
   if(st.revoked) api.dead=true;                           // killed earlier, cached
   st.seen = Math.max(now, st.seen||0); write(st);
+  function killNow(){ var s=read(); s.revoked=true; write(s); api.dead=true; lockScreen(); }
   api.check = async function(){
-    if(!SHAREBUILD.licenseProject) return;
     try{
-      var url="https://firestore.googleapis.com/v1/projects/"+SHAREBUILD.licenseProject
-        +"/databases/(default)/documents/licenses/"+encodeURIComponent(SHAREBUILD.licenseId);
-      var r=await fetch(url,{cache:"no-store"}); if(!r.ok) return;
-      var j=await r.json(), f=(j&&j.fields)||{};
-      var active = f.active ? f.active.booleanValue!==false : true;
-      var exp = f.expires && f.expires.integerValue ? +f.expires.integerValue : null;
-      if(active===false || (exp && Date.now()>exp)){ var s=read(); s.revoked=true; write(s); api.dead=true; lockScreen(); }
+      if(SHAREBUILD.killUrl){                               // simple hosted JSON kill-list
+        var sep=SHAREBUILD.killUrl.indexOf("?")<0?"?":"&";
+        var r=await fetch(SHAREBUILD.killUrl+sep+"t="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
+        var j=(await r.json())||{};
+        var rev=(j.revoked||[]).indexOf(SHAREBUILD.licenseId)>=0;
+        var exp=j.expires&&j.expires[SHAREBUILD.licenseId];
+        if(rev || (exp && Date.now()>+exp)) killNow();
+        return;
+      }
+      if(SHAREBUILD.licenseProject){                        // Firebase alternative
+        var url="https://firestore.googleapis.com/v1/projects/"+SHAREBUILD.licenseProject
+          +"/databases/(default)/documents/licenses/"+encodeURIComponent(SHAREBUILD.licenseId);
+        var r2=await fetch(url,{cache:"no-store"}); if(!r2.ok) return;
+        var f=((await r2.json())||{}).fields||{};
+        var active = f.active ? f.active.booleanValue!==false : true;
+        var e2 = f.expires && f.expires.integerValue ? +f.expires.integerValue : null;
+        if(active===false || (e2 && Date.now()>e2)) killNow();
+      }
     }catch(e){}
   };
   return api;
@@ -539,7 +552,7 @@ const DEFAULT_WA = [
 
 /* Opening figures from your Drive, 22-Nov-2026: "Published" (classes, waiting, Inc Sec) +
    "Imported-&-Format" (section-wise girls/boys). Row = [group, class, waiting, inc sec, [[section, girls, boys], …]] */
-const SEED = [{"code":"GREEN","name":"Greenfield School","cap":35,"grp":"Group A","gtype":"mixed","rows":[["Early Years","Nursery",1,0,[["A",18,13],["B",19,18],["C",19,12]]],["Early Years","Prep",6,0,[["A",12,17],["B",12,16],["C",14,20]]],["Primary (I-III)","I",1,1,[["A",19,21],["B",18,20],["C",24,24]]],["Primary (I-III)","II",1,2,[["A",17,21],["B",19,24],["C",15,19]]],["Primary (I-III)","III",1,1,[["A",16,17],["B",19,15]]],["Middle (IV-VIII)","IV",6,0,[["A",22,15],["B",22,16]]],["Middle (IV-VIII)","V",3,1,[["A",26,26],["B",18,21]]],["Middle (IV-VIII)","VI",3,2,[["A",22,22],["B",19,26]]],["Middle (IV-VIII)","VII",4,1,[["A",19,16],["B",19,26]]],["Middle (IV-VIII)","VIII",5,2,[["A",17,15],["B",23,20]]]]}];
+const SEED = [{"code":"GREEN","name":"Greenfield School","cap":35,"grp":"Group A","gtype":"mixed","rows":[["Early Years","Nursery",4,1,[["A",18,17],["B",19,12],["C",18,14]]],["Early Years","Prep",5,0,[["A",22,19],["B",14,18],["C",15,12]]],["Primary (I-III)","I",1,0,[["A",15,21],["B",24,21],["C",21,20]]],["Primary (I-III)","II",4,2,[["A",18,14],["B",15,18],["C",14,24]]],["Primary (I-III)","III",0,2,[["A",14,18],["B",19,17]]],["Middle (IV-VIII)","IV",1,1,[["A",22,25],["B",23,22]]],["Middle (IV-VIII)","V",2,1,[["A",24,22],["B",22,26]]],["Middle (IV-VIII)","VI",1,2,[["A",18,23],["B",19,15]]],["Middle (IV-VIII)","VII",1,0,[["A",18,20],["B",18,22]]],["Middle (IV-VIII)","VIII",6,0,[["A",19,16],["B",22,15]]]]}];
 
 
 /* =====================================================================

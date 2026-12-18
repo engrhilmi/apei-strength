@@ -1,0 +1,7 @@
+node_modules/
+dist/exe/
+dist/apk/
+packaging/electron/app/
+packaging/capacitor/www/index.html
+packaging/capacitor/android/
+build/icon.png

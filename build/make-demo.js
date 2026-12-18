@@ -25,6 +25,9 @@ const args = Object.fromEntries(process.argv.slice(2).map(a => {
 const dataset = args.dataset || "multi";
 const days = Number(args.days || 30);
 const out = args.out || `dist/demo-${dataset}/index.html`;
+const killUrl = args["kill-url"] && args["kill-url"] !== true ? String(args["kill-url"]) : "";
+const licenseProject = args["license-project"] && args["license-project"] !== true ? String(args["license-project"]) : "";
+const contact = args.contact && args.contact !== true ? String(args.contact) : "the owner of this software";
 
 // ---- unique id + expiry -----------------------------------------------------
 function rid(n = 8) {
@@ -102,13 +105,15 @@ const SHAREBUILD = {
   type: "demo",                 // "demo" = view-only trial
   expires: ${expires},          // hard expiry (ms since epoch), baked into the file
   licenseId: ${JSON.stringify(licenseId)},
-  // Online off-switch (optional). Create a SEPARATE Firebase project that holds
-  // ONLY licence flags (never any school data), put its id here, and add a doc at
-  //   licenses/${licenseId}  with fields { active:boolean, expires:number(ms) }
-  // Set active=false (or expires in the past) to kill THIS copy at its next online open.
-  // Leave "" to rely on the baked-in date only.
-  licenseProject: "",
-  contact: "the owner of this software"
+  // --- Online off-switch (optional; leave both blank to use the baked-in date only) ---
+  // EASIEST: host a small JSON file anywhere you control (a static host, GitHub Pages,
+  // your website) and put its URL here. Use the Licence Manager tool to produce it:
+  //   { "revoked": ["${licenseId}"], "expires": { "${licenseId}": 1737849600000 } }
+  // List a copy's id under "revoked" to kill it, or give it an earlier "expires".
+  killUrl: ${JSON.stringify(killUrl)},
+  // ALTERNATIVE: a separate Firebase project id holding licenses/<id> {active,expires}.
+  licenseProject: ${JSON.stringify(licenseProject)},
+  contact: ${JSON.stringify(contact)}
 };
 function lockScreen(){
   if(document.getElementById("apeisLock")) return;
@@ -130,16 +135,27 @@ const TRIAL = (function(){
   if(now > SHAREBUILD.expires) api.dead=true;                  // past the baked-in date
   if(st.revoked) api.dead=true;                           // killed earlier, cached
   st.seen = Math.max(now, st.seen||0); write(st);
+  function killNow(){ var s=read(); s.revoked=true; write(s); api.dead=true; lockScreen(); }
   api.check = async function(){
-    if(!SHAREBUILD.licenseProject) return;
     try{
-      var url="https://firestore.googleapis.com/v1/projects/"+SHAREBUILD.licenseProject
-        +"/databases/(default)/documents/licenses/"+encodeURIComponent(SHAREBUILD.licenseId);
-      var r=await fetch(url,{cache:"no-store"}); if(!r.ok) return;
-      var j=await r.json(), f=(j&&j.fields)||{};
-      var active = f.active ? f.active.booleanValue!==false : true;
-      var exp = f.expires && f.expires.integerValue ? +f.expires.integerValue : null;
-      if(active===false || (exp && Date.now()>exp)){ var s=read(); s.revoked=true; write(s); api.dead=true; lockScreen(); }
+      if(SHAREBUILD.killUrl){                               // simple hosted JSON kill-list
+        var sep=SHAREBUILD.killUrl.indexOf("?")<0?"?":"&";
+        var r=await fetch(SHAREBUILD.killUrl+sep+"t="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
+        var j=(await r.json())||{};
+        var rev=(j.revoked||[]).indexOf(SHAREBUILD.licenseId)>=0;
+        var exp=j.expires&&j.expires[SHAREBUILD.licenseId];
+        if(rev || (exp && Date.now()>+exp)) killNow();
+        return;
+      }
+      if(SHAREBUILD.licenseProject){                        // Firebase alternative
+        var url="https://firestore.googleapis.com/v1/projects/"+SHAREBUILD.licenseProject
+          +"/databases/(default)/documents/licenses/"+encodeURIComponent(SHAREBUILD.licenseId);
+        var r2=await fetch(url,{cache:"no-store"}); if(!r2.ok) return;
+        var f=((await r2.json())||{}).fields||{};
+        var active = f.active ? f.active.booleanValue!==false : true;
+        var e2 = f.expires && f.expires.integerValue ? +f.expires.integerValue : null;
+        if(active===false || (e2 && Date.now()>e2)) killNow();
+      }
     }catch(e){}
   };
   return api;

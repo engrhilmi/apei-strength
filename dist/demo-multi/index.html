@@ -439,13 +439,15 @@ const DEMO = !FIREBASE_CONFIG.apiKey || FIREBASE_CONFIG.apiKey.startsWith("PASTE
 /* ===== APEIs shareable build: trial lock (baked-in date + online off-switch) ===== */
 const SHAREBUILD = {
   type: "demo",                 // "demo" = view-only trial
-  expires: 1800165539498,          // hard expiry (ms since epoch), baked into the file
-  licenseId: "DEMO-9MN3-67A6",
-  // Online off-switch (optional). Create a SEPARATE Firebase project that holds
-  // ONLY licence flags (never any school data), put its id here, and add a doc at
-  //   licenses/DEMO-9MN3-67A6  with fields { active:boolean, expires:number(ms) }
-  // Set active=false (or expires in the past) to kill THIS copy at its next online open.
-  // Leave "" to rely on the baked-in date only.
+  expires: 1800166717136,          // hard expiry (ms since epoch), baked into the file
+  licenseId: "DEMO-ZYD6-86FL",
+  // --- Online off-switch (optional; leave both blank to use the baked-in date only) ---
+  // EASIEST: host a small JSON file anywhere you control (a static host, GitHub Pages,
+  // your website) and put its URL here. Use the Licence Manager tool to produce it:
+  //   { "revoked": ["DEMO-ZYD6-86FL"], "expires": { "DEMO-ZYD6-86FL": 1737849600000 } }
+  // List a copy's id under "revoked" to kill it, or give it an earlier "expires".
+  killUrl: "",
+  // ALTERNATIVE: a separate Firebase project id holding licenses/<id> {active,expires}.
   licenseProject: "",
   contact: "the owner of this software"
 };
@@ -469,16 +471,27 @@ const TRIAL = (function(){
   if(now > SHAREBUILD.expires) api.dead=true;                  // past the baked-in date
   if(st.revoked) api.dead=true;                           // killed earlier, cached
   st.seen = Math.max(now, st.seen||0); write(st);
+  function killNow(){ var s=read(); s.revoked=true; write(s); api.dead=true; lockScreen(); }
   api.check = async function(){
-    if(!SHAREBUILD.licenseProject) return;
     try{
-      var url="https://firestore.googleapis.com/v1/projects/"+SHAREBUILD.licenseProject
-        +"/databases/(default)/documents/licenses/"+encodeURIComponent(SHAREBUILD.licenseId);
-      var r=await fetch(url,{cache:"no-store"}); if(!r.ok) return;
-      var j=await r.json(), f=(j&&j.fields)||{};
-      var active = f.active ? f.active.booleanValue!==false : true;
-      var exp = f.expires && f.expires.integerValue ? +f.expires.integerValue : null;
-      if(active===false || (exp && Date.now()>exp)){ var s=read(); s.revoked=true; write(s); api.dead=true; lockScreen(); }
+      if(SHAREBUILD.killUrl){                               // simple hosted JSON kill-list
+        var sep=SHAREBUILD.killUrl.indexOf("?")<0?"?":"&";
+        var r=await fetch(SHAREBUILD.killUrl+sep+"t="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
+        var j=(await r.json())||{};
+        var rev=(j.revoked||[]).indexOf(SHAREBUILD.licenseId)>=0;
+        var exp=j.expires&&j.expires[SHAREBUILD.licenseId];
+        if(rev || (exp && Date.now()>+exp)) killNow();
+        return;
+      }
+      if(SHAREBUILD.licenseProject){                        // Firebase alternative
+        var url="https://firestore.googleapis.com/v1/projects/"+SHAREBUILD.licenseProject
+          +"/databases/(default)/documents/licenses/"+encodeURIComponent(SHAREBUILD.licenseId);
+        var r2=await fetch(url,{cache:"no-store"}); if(!r2.ok) return;
+        var f=((await r2.json())||{}).fields||{};
+        var active = f.active ? f.active.booleanValue!==false : true;
+        var e2 = f.expires && f.expires.integerValue ? +f.expires.integerValue : null;
+        if(active===false || (e2 && Date.now()>e2)) killNow();
+      }
     }catch(e){}
   };
   return api;
@@ -539,7 +552,7 @@ const DEFAULT_WA = [
 
 /* Opening figures from your Drive, 22-Nov-2026: "Published" (classes, waiting, Inc Sec) +
    "Imported-&-Format" (section-wise girls/boys). Row = [group, class, waiting, inc sec, [[section, girls, boys], …]] */
-const SEED = [{"code":"CEDAR","name":"Cedar Public School","cap":35,"grp":"Group A","gtype":"mixed","rows":[["Early Years","Nursery",6,2,[["A",19,16],["B",17,13],["C",19,20]]],["Early Years","Prep",1,2,[["A",17,13],["B",18,12],["C",13,19]]],["Primary (I-III)","I",1,1,[["A",14,14],["B",24,23],["C",18,17]]],["Primary (I-III)","II",2,0,[["A",14,16],["B",23,19],["C",22,19]]],["Primary (I-III)","III",3,0,[["A",23,21],["B",15,21]]],["Middle (IV-VIII)","IV",1,1,[["A",18,19],["B",25,21]]],["Middle (IV-VIII)","V",3,1,[["A",26,19],["B",22,22]]],["Middle (IV-VIII)","VI",2,1,[["A",16,16],["B",22,21]]],["Middle (IV-VIII)","VII",2,0,[["A",21,15],["B",22,15]]],["Middle (IV-VIII)","VIII",0,0,[["A",20,18],["B",17,19]]]]},{"code":"MAPLE","name":"Maple Grove Academy","cap":35,"grp":"Group A","gtype":"mixed","rows":[["Early Years","Nursery",1,2,[["A",12,14],["B",13,14],["C",14,14]]],["Early Years","Prep",4,1,[["A",18,17],["B",21,12],["C",22,20]]],["Primary (I-III)","I",0,0,[["A",20,18],["B",16,20],["C",19,14]]],["Primary (I-III)","II",5,1,[["A",18,23],["B",21,24],["C",19,22]]],["Primary (I-III)","III",1,0,[["A",21,22],["B",20,16]]],["Middle (IV-VIII)","IV",6,1,[["A",26,15],["B",18,24]]],["Middle (IV-VIII)","V",1,2,[["A",17,19],["B",16,22]]],["Middle (IV-VIII)","VI",0,1,[["A",24,18],["B",17,16]]],["Middle (IV-VIII)","VII",1,0,[["A",20,18],["B",23,20]]],["Middle (IV-VIII)","VIII",2,2,[["A",17,25],["B",24,25]]]]},{"code":"RVRG","name":"Riverside Girls School","cap":35,"grp":"Group B","gtype":"girls","rows":[["Middle (IV-VIII)","IV",5,1,[["A",33,0],["B",33,0],["C",27,0]]],["Middle (IV-VIII)","V",5,1,[["A",31,0],["B",27,0],["C",32,0]]],["Middle (IV-VIII)","VI",2,2,[["A",31,0],["B",29,0],["C",29,0]]],["Middle (IV-VIII)","VII",4,2,[["A",25,0],["B",27,0]]],["Secondary (IX-X)","IX",4,0,[["A",28,0],["B",31,0]]],["Secondary (IX-X)","X",2,2,[["A",28,0],["B",31,0]]]]},{"code":"HILLB","name":"Hilltop Boys School","cap":35,"grp":"Group B","gtype":"boys","rows":[["Middle (IV-VIII)","IV",3,1,[["A",0,31],["B",0,27],["C",0,29],["D",0,26]]],["Middle (IV-VIII)","V",5,2,[["A",0,33],["B",0,33],["C",0,30],["D",0,32]]],["Middle (IV-VIII)","VI",1,1,[["A",0,28],["B",0,32],["C",0,31],["D",0,28]]],["Secondary (IX-X)","IX",1,2,[["A",0,33],["B",0,29],["C",0,31]]],["Secondary (IX-X)","X",5,1,[["A",0,30],["B",0,24],["C",0,32]]]]}];
+const SEED = [{"code":"CEDAR","name":"Cedar Public School","cap":35,"grp":"Group A","gtype":"mixed","rows":[["Early Years","Nursery",5,0,[["A",19,15],["B",15,10],["C",18,10]]],["Early Years","Prep",1,2,[["A",21,21],["B",22,17],["C",12,12]]],["Primary (I-III)","I",3,0,[["A",15,24],["B",16,20],["C",16,17]]],["Primary (I-III)","II",5,2,[["A",22,21],["B",24,24],["C",20,21]]],["Primary (I-III)","III",5,1,[["A",17,15],["B",21,17]]],["Middle (IV-VIII)","IV",2,1,[["A",17,26],["B",24,23]]],["Middle (IV-VIII)","V",3,1,[["A",25,18],["B",24,20]]],["Middle (IV-VIII)","VI",3,1,[["A",17,15],["B",21,25]]],["Middle (IV-VIII)","VII",4,2,[["A",20,26],["B",20,15]]],["Middle (IV-VIII)","VIII",5,1,[["A",24,15],["B",22,21]]]]},{"code":"MAPLE","name":"Maple Grove Academy","cap":35,"grp":"Group A","gtype":"mixed","rows":[["Early Years","Nursery",1,1,[["A",13,17],["B",11,11],["C",16,19]]],["Early Years","Prep",1,1,[["A",22,19],["B",18,19],["C",18,16]]],["Primary (I-III)","I",4,0,[["A",21,20],["B",17,19],["C",18,17]]],["Primary (I-III)","II",0,0,[["A",16,18],["B",19,15],["C",24,18]]],["Primary (I-III)","III",6,0,[["A",24,17],["B",22,17]]],["Middle (IV-VIII)","IV",4,2,[["A",17,25],["B",21,20]]],["Middle (IV-VIII)","V",2,2,[["A",25,20],["B",22,24]]],["Middle (IV-VIII)","VI",3,2,[["A",24,20],["B",17,17]]],["Middle (IV-VIII)","VII",4,2,[["A",17,25],["B",21,23]]],["Middle (IV-VIII)","VIII",0,2,[["A",17,26],["B",18,17]]]]},{"code":"RVRG","name":"Riverside Girls School","cap":35,"grp":"Group B","gtype":"girls","rows":[["Middle (IV-VIII)","IV",6,0,[["A",31,0],["B",26,0],["C",33,0]]],["Middle (IV-VIII)","V",2,0,[["A",30,0],["B",33,0],["C",30,0]]],["Middle (IV-VIII)","VI",5,1,[["A",30,0],["B",24,0],["C",33,0]]],["Middle (IV-VIII)","VII",4,1,[["A",26,0],["B",24,0]]],["Secondary (IX-X)","IX",3,1,[["A",38,0],["B",35,0]]],["Secondary (IX-X)","X",3,1,[["A",36,0],["B",31,0]]]]},{"code":"HILLB","name":"Hilltop Boys School","cap":35,"grp":"Group B","gtype":"boys","rows":[["Middle (IV-VIII)","IV",0,2,[["A",0,33],["B",0,30],["C",0,30],["D",0,26]]],["Middle (IV-VIII)","V",5,2,[["A",0,26],["B",0,31],["C",0,30],["D",0,32]]],["Middle (IV-VIII)","VI",6,0,[["A",0,33],["B",0,28],["C",0,32],["D",0,30]]],["Secondary (IX-X)","IX",6,2,[["A",0,27],["B",0,26],["C",0,33]]],["Secondary (IX-X)","X",0,2,[["A",0,33],["B",0,28],["C",0,25]]]]}];
 
 
 /* =====================================================================
