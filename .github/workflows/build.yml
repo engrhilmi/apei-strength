@@ -86,7 +86,9 @@ jobs:
         if: matrix.kind == 'exe'
         with:
           name: APEIs-Strength-${{ inputs.variant }}-exe
-          path: dist/exe/*.exe
+          path: |
+            dist/exe/*.exe
+            dist/exe/*.zip
 
       # ---- Android APK ----
       - uses: actions/setup-java@v4
@@ -131,7 +133,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ inputs.variant }}-build-${{ github.run_number }}"
-          FILES=$(find art -type f \( -name '*.exe' -o -name '*.apk' \))
+          FILES=$(find art -type f \( -name '*.exe' -o -name '*.apk' -o -name '*.zip' \))
           if [ -z "$FILES" ]; then echo "No EXE/APK were produced — nothing to release."; exit 1; fi
           echo "Releasing:"; echo "$FILES"
           gh release create "$TAG" $FILES \

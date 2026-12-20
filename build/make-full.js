@@ -71,7 +71,7 @@ function connectScreen(){
     +'Firebase console &rarr; Project settings &rarr; Your apps &rarr; Web app &rarr; firebaseConfig.</p></div>'
     +'<div style="background:#fff;border:1px solid #d9deea;border-top:0;border-radius:0 0 12px 12px;padding:18px 20px">'
     +'<textarea id="fbIn" style="width:100%;min-height:170px;border:1px solid #d9deea;border-radius:8px;padding:10px;font:12px ui-monospace,Consolas,monospace" '
-    +'placeholder=\\'{\\\\n  "apiKey": "...",\\\\n  "authDomain": "...",\\\\n  "projectId": "...",\\\\n  "appId": "..."\\\\n}\\'></textarea>'
+    +'placeholder=\\'Paste your firebaseConfig here, e.g.  { "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }\\'></textarea>'
     +'<p id="fbErr" style="color:#b00020;font-size:12px;min-height:16px;margin:6px 0"></p>'
     +'<button id="fbGo" style="background:#0b1f4b;color:#fff;border:0;border-radius:8px;padding:10px 16px;font:600 14px system-ui;cursor:pointer">Connect</button>'
     +'</div></div>';
