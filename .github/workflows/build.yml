@@ -227,7 +227,13 @@ jobs:
           SP_KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew ${{ steps.sign.outputs.task }} --no-daemon
+          n=0
+          until ./gradlew ${{ steps.sign.outputs.task }} --no-daemon; do
+            n=$((n+1))
+            if [ "$n" -ge 4 ]; then echo "gradle failed after $n attempts"; exit 1; fi
+            echo "gradle attempt $n failed (often a transient Maven 429) — retrying in $((n*30))s"
+            sleep $((n*30))
+          done
       - name: Collect APK
         if: matrix.kind == 'apk'
         shell: bash
