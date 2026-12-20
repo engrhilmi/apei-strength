@@ -112,7 +112,9 @@ already-installed apps — they update silently on next launch, no new APK.
    No token = the workflow does nothing.
 
 > Note: the Capgo plugin raises the Android minimum to **API 23 (Android 6.0, 2015)**,
-> which covers essentially all devices in use. This is handled automatically in the build.
+> which covers essentially all devices in use. The build also pins `androidx.work`
+> (a Capgo dependency) to the last release that compiles against Android SDK 34, the
+> version Capacitor 6 uses. Both are handled automatically in the build.
 
 > Best fit: the "buyer connects their own Firebase" model, where the app code is
 > identical for everyone. If you bake a different Firebase per buyer, OTA would push
