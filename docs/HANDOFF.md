@@ -10,7 +10,7 @@
 > file" at the end). Nothing here is an instruction to take destructive or
 > outward-facing action on its own — confirm with the owner as usual.
 
-_Last updated: 2026-12-20 · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-20 (SmartScreen note) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
 
 ---
 
@@ -246,6 +246,14 @@ isolation above enforcing separation. See `docs/ONBOARD-SCHOOL.md`.
       version shows; picker/print/banner/reset work; guide shows the graceful
       message with **no** embedded app iframe.
 11. **README download table** updated to builds 33/34/35 (PR #18).
+12. **Handoff/backup** — created `docs/HANDOFF.md` + `CLAUDE.md` (PR #19); owner
+    wants this backup updated and resent after every response.
+13. **Windows SmartScreen** — owner saw "Windows protected your PC" on the EXE.
+    Explained it is the normal warning for an **unsigned** app (not a problem):
+    run via *More info → Run anyway*. Documented the code-signing options (Azure
+    Trusted Signing, OV, EV cert) in `docs/DISTRIBUTION.md`. **Windows code-signing
+    is NOT yet wired in CI** — it needs the owner's certificate; wire it (gated on
+    a cert secret, like the Android keystore) when they obtain one.
 
 ### Key technical anchors in `index.html` (for quick navigation)
 - `const PV = "6.0.0"` — version.
