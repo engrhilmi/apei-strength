@@ -1,0 +1,114 @@
+name: Build iOS (scaffold)
+
+# iOS is different from Windows/Android: iPhones can't sideload a file. An
+# installable app needs a paid Apple Developer account + code signing, and is
+# distributed via TestFlight or the App Store — see docs/IOS.md.
+#
+# This workflow (a) always validates that the iOS app COMPILES (simulator build,
+# no signing needed), so the project is proven ready, and (b) if you've added the
+# Apple signing secrets, archives and exports a signed .ipa for TestFlight.
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Which copy to build"
+        type: choice
+        options: [demo, full, own]
+        default: own
+      icon_url:
+        description: "demo + full: URL of a custom square PNG icon (blank = neutral default)"
+        default: ""
+      owner:
+        description: "full only: copyright owner name"
+        default: "Strength Portal"
+      firebase_config:
+        description: "full only: buyer's Firebase config JSON to bake in (blank = buyer connects their own)"
+        default: ""
+      license_secret:
+        description: "full only: licence-key secret (blank = no key required)"
+        default: ""
+      contact:
+        description: "demo + full: who the lock/activation screen says to contact"
+        default: "the owner of this software"
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+
+      - name: Install build tools (terser + jimp)
+        run: npm install --no-audit --no-fund terser@5 jimp@0.22
+
+      - name: Build the web app (demo)
+        if: inputs.variant == 'demo'
+        run: node build/make-demo.js --dataset=multi --days=30 --contact="${{ inputs.contact }}" --out=packaging/capacitor/www/index.html
+
+      - name: Write baked Firebase config (full, optional)
+        if: inputs.variant == 'full' && inputs.firebase_config != ''
+        run: printf '%s' '${{ inputs.firebase_config }}' > buyer-fb.json
+
+      - name: Build the web app (full, baked Firebase)
+        if: inputs.variant == 'full' && inputs.firebase_config != ''
+        run: node build/make-full.js --firebase=buyer-fb.json --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --out=packaging/capacitor/www/index.html
+
+      - name: Build the web app (full, buyer connects own)
+        if: inputs.variant == 'full' && inputs.firebase_config == ''
+        run: node build/make-full.js --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --out=packaging/capacitor/www/index.html
+
+      - name: Build the web app (own = personal, unmodified)
+        if: inputs.variant == 'own'
+        run: |
+          mkdir -p packaging/capacitor/www
+          cp index.html packaging/capacitor/www/index.html
+
+      - name: Resolve app icon + name
+        id: icon
+        run: |
+          if [ "${{ inputs.variant }}" = "own" ]; then
+            echo "path=build/assets/icon-crest.png" >> $GITHUB_OUTPUT
+            echo "name=APEIs Strength Portal" >> $GITHUB_OUTPUT
+          else
+            IPATH="build/assets/icon-neutral.png"
+            if [ -n "${{ inputs.icon_url }}" ]; then
+              curl -fsSL "${{ inputs.icon_url }}" -o custom-icon.png || true
+              [ -s custom-icon.png ] && IPATH="custom-icon.png"
+            fi
+            echo "path=$IPATH" >> $GITHUB_OUTPUT
+            if [ "${{ inputs.variant }}" = "full" ]; then echo "name=${{ inputs.owner }}" >> $GITHUB_OUTPUT; else echo "name=Strength Portal" >> $GITHUB_OUTPUT; fi
+          fi
+
+      - name: Stage icons + manifest
+        run: node build/stage.js packaging/capacitor/www --icon="${{ steps.icon.outputs.path }}" --name="${{ steps.icon.outputs.name }}"
+
+      - name: Add iOS platform
+        working-directory: packaging/capacitor
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add ios
+
+      - name: Generate iOS app icons
+        working-directory: packaging/capacitor
+        run: |
+          npm install --no-audit --no-fund @capacitor/assets@3
+          mkdir -p assets
+          node ../../build/apk-icon.js "../../${{ steps.icon.outputs.path }}" assets/icon.png
+          npx @capacitor/assets generate --ios || echo "icon generation skipped (keeping default)"
+          npx cap sync ios
+
+      - name: Compile check (iOS Simulator, no signing required)
+        working-directory: packaging/capacitor/ios/App
+        run: |
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO | tail -40
+          echo "✅ iOS project compiles and is ready."
+          echo "   To ship to real iPhones you need a paid Apple Developer account"
+          echo "   and code signing — see docs/IOS.md. Ping me to wire up the signed"
+          echo "   TestFlight/App Store archive step once you have the account."

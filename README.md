@@ -89,9 +89,12 @@ node build/make-full.js  --owner="Your Company"        # paid copy
 | `build/stage.js` · `build/apk-icon.js` · `build/assets/` | App-icon pipeline (neutral default + APEIs crest; resizes a chosen icon into each build) |
 | `build/licence-manager.html` | Generate licence keys (incl. bulk) and the revocation file |
 | `firestore.rules` / `firebase.json` | Database security rules to deploy |
+| `packaging/electron` · `packaging/capacitor` · `packaging/tauri` | Desktop (Electron), Android/iOS (Capacitor), and the lean native desktop option (Tauri) |
 | `docs/MANUAL.md` | **The complete guide (owner + buyer)** |
 | `docs/DISTRIBUTION.md` · `docs/FIREBASE-SETUP.md` · `docs/SYNC.md` | Build cheat-sheet · database setup · how devices sync |
-| `.github/workflows/build.yml` | The GitHub build that makes the EXE + APK |
+| `docs/IOS.md` · `docs/NEW-APP-PROMPT.md` | iOS requirements & scaffold · reusable prompt to build your next sellable app |
+| `.github/workflows/build.yml` | Main build: Windows EXE (Electron) + Android APK |
+| `.github/workflows/tauri.yml` · `.github/workflows/ios.yml` | Lean Tauri Windows EXE · iOS scaffold (needs an Apple account to ship) |
 
 ---
 

@@ -1,0 +1,154 @@
+name: Build Windows EXE (Tauri, lean)
+
+# A leaner alternative to the Electron build: same HTML app, but Tauri uses the
+# WebView2 runtime already in Windows instead of bundling a whole browser, so the
+# installer is a few MB instead of ~80 MB. Run from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Which copy to build"
+        type: choice
+        options: [demo, full, own]
+        default: own
+      dataset:
+        description: "demo only: sample data"
+        type: choice
+        options: [multi, single]
+        default: multi
+      days:
+        description: "demo only: trial length in days"
+        default: "30"
+      icon_url:
+        description: "demo + full: URL of a custom square PNG icon (blank = neutral default)"
+        default: ""
+      owner:
+        description: "full only: copyright owner name"
+        default: "Strength Portal"
+      contact:
+        description: "demo + full: who the lock/activation screen says to contact"
+        default: "the owner of this software"
+      firebase_config:
+        description: "full only: buyer's Firebase config JSON to bake in (blank = buyer connects their own)"
+        default: ""
+      license_secret:
+        description: "full only: licence-key secret (blank = no key required)"
+        default: ""
+
+jobs:
+  tauri:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install build tools (terser + jimp)
+        run: npm install --no-audit --no-fund terser@5 jimp@0.22
+
+      - name: Build the web app (demo)
+        if: inputs.variant == 'demo'
+        run: node build/make-demo.js --dataset=${{ inputs.dataset }} --days=${{ inputs.days }} --contact="${{ inputs.contact }}" --out=packaging/tauri/dist/index.html
+
+      - name: Write baked Firebase config (full, optional)
+        if: inputs.variant == 'full' && inputs.firebase_config != ''
+        shell: bash
+        run: printf '%s' '${{ inputs.firebase_config }}' > buyer-fb.json
+
+      - name: Build the web app (full, baked Firebase)
+        if: inputs.variant == 'full' && inputs.firebase_config != ''
+        run: node build/make-full.js --firebase=buyer-fb.json --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --out=packaging/tauri/dist/index.html
+
+      - name: Build the web app (full, buyer connects own)
+        if: inputs.variant == 'full' && inputs.firebase_config == ''
+        run: node build/make-full.js --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --out=packaging/tauri/dist/index.html
+
+      - name: Build the web app (own = personal, unmodified)
+        if: inputs.variant == 'own'
+        shell: bash
+        run: |
+          mkdir -p packaging/tauri/dist
+          cp index.html packaging/tauri/dist/index.html
+
+      - name: Resolve app icon + name
+        id: icon
+        shell: bash
+        run: |
+          if [ "${{ inputs.variant }}" = "own" ]; then
+            echo "path=build/assets/icon-crest.png" >> $GITHUB_OUTPUT
+            echo "name=APEIs Strength Portal" >> $GITHUB_OUTPUT
+          else
+            IPATH="build/assets/icon-neutral.png"
+            if [ -n "${{ inputs.icon_url }}" ]; then
+              curl -fsSL "${{ inputs.icon_url }}" -o custom-icon.png || true
+              [ -s custom-icon.png ] && IPATH="custom-icon.png"
+            fi
+            echo "path=$IPATH" >> $GITHUB_OUTPUT
+            if [ "${{ inputs.variant }}" = "full" ]; then echo "name=${{ inputs.owner }}" >> $GITHUB_OUTPUT; else echo "name=Strength Portal" >> $GITHUB_OUTPUT; fi
+          fi
+
+      - name: Stage icons + manifest into the frontend
+        shell: bash
+        run: node build/stage.js packaging/tauri/dist --icon="${{ steps.icon.outputs.path }}" --name="${{ steps.icon.outputs.name }}"
+
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@^2
+
+      - name: Generate Tauri app icons
+        shell: bash
+        working-directory: packaging/tauri
+        run: tauri icon "../../${{ steps.icon.outputs.path }}"
+
+      - name: Set product name in Tauri config (full/own)
+        shell: bash
+        working-directory: packaging/tauri/src-tauri
+        run: |
+          node -e '
+            const fs=require("fs");
+            const f="tauri.conf.json";
+            const c=JSON.parse(fs.readFileSync(f,"utf8"));
+            c.productName=process.argv[1];
+            c.app.windows[0].title=process.argv[1];
+            fs.writeFileSync(f,JSON.stringify(c,null,2));
+          ' "${{ steps.icon.outputs.name }}"
+
+      - name: Build the Tauri app
+        working-directory: packaging/tauri
+        run: tauri build
+
+      - name: Collect outputs
+        shell: bash
+        run: |
+          mkdir -p dist/tauri
+          cp packaging/tauri/src-tauri/target/release/bundle/nsis/*.exe "dist/tauri/Strength-Portal-Tauri-Setup.exe" || echo "no nsis installer found"
+          cp packaging/tauri/src-tauri/target/release/strength-portal.exe "dist/tauri/Strength-Portal-Tauri-portable.exe" || echo "no portable exe found"
+          ls -la dist/tauri || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Strength-Portal-${{ inputs.variant }}-tauri
+          path: dist/tauri/*.exe
+
+  release:
+    needs: tauri
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: art }
+      - name: Create / update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.variant }}-tauri-${{ github.run_number }}"
+          FILES=$(find art -type f -name '*.exe')
+          if [ -z "$FILES" ]; then echo "No EXE produced — nothing to release."; exit 1; fi
+          echo "Releasing:"; echo "$FILES"
+          gh release create "$TAG" $FILES \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Strength Portal — ${{ inputs.variant }} (Tauri, build ${{ github.run_number }})" \
+            --notes "Lean native Windows build via Tauri (uses WebView2; a few MB vs ~80 MB for Electron). Setup = installer, portable = standalone exe." \
+          || gh release upload "$TAG" $FILES --repo "$GITHUB_REPOSITORY" --clobber
