@@ -22,15 +22,13 @@
     ],
     "win": {
       "target": ["nsis", "zip"],
-      "icon": "app/icon-512.png"
+      "icon": "app/icon-512.png",
+      "artifactName": "APEIs-Strength-Windows.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "APEIs-Strength-Setup.exe"
-    },
-    "zip": {
-      "artifactName": "APEIs-Strength-Windows.zip"
     }
   },
   "devDependencies": {
