@@ -76,12 +76,12 @@ jobs:
         run: node build/stage.js ${{ steps.cfg.outputs.dir }}
 
       # ---- Windows EXE ----
-      - name: Package portable EXE
+      - name: Package Windows installer + zip
         if: matrix.kind == 'exe'
         working-directory: packaging/electron
         run: |
           npm install --no-audit --no-fund
-          npx electron-builder --win portable
+          npx electron-builder --win
       - uses: actions/upload-artifact@v4
         if: matrix.kind == 'exe'
         with:
