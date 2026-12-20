@@ -190,6 +190,24 @@ jobs:
           f=packaging/capacitor/android/variables.gradle
           sed -i -E 's/minSdkVersion = [0-9]+/minSdkVersion = 23/' "$f"
           echo "minSdk now:"; grep -i minSdkVersion "$f" || true
+      - name: Pin androidx.work (newer versions need compileSdk 35; Capacitor 6 uses 34)
+        if: matrix.kind == 'apk'
+        shell: bash
+        run: |
+          # The Capgo OTA plugin drags in androidx.work:work-runtime:2.10.x, which
+          # requires compileSdk 35. Capacitor 6 compiles against 34 (AGP 8.2.1 max),
+          # so force the last SDK-34-compatible WorkManager release.
+          g=packaging/capacitor/android/app/build.gradle
+          cat >> "$g" <<'EOF'
+
+configurations.all {
+    resolutionStrategy {
+        force 'androidx.work:work-runtime:2.9.1'
+        force 'androidx.work:work-runtime-ktx:2.9.1'
+    }
+}
+EOF
+          echo "appended resolutionStrategy to $g"
       - name: Generate Android launcher icons
         if: matrix.kind == 'apk'
         working-directory: packaging/capacitor
