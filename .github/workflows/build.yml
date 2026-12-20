@@ -76,17 +76,19 @@ jobs:
         run: node build/stage.js ${{ steps.cfg.outputs.dir }}
 
       # ---- Windows EXE ----
-      - name: Package portable EXE
+      - name: Package Windows installer + zip
         if: matrix.kind == 'exe'
         working-directory: packaging/electron
         run: |
           npm install --no-audit --no-fund
-          npx electron-builder --win portable
+          npx electron-builder --win
       - uses: actions/upload-artifact@v4
         if: matrix.kind == 'exe'
         with:
           name: APEIs-Strength-${{ inputs.variant }}-exe
-          path: dist/exe/*.exe
+          path: |
+            dist/exe/*.exe
+            dist/exe/*.zip
 
       # ---- Android APK ----
       - uses: actions/setup-java@v4
@@ -115,3 +117,27 @@ jobs:
         with:
           name: APEIs-Strength-${{ inputs.variant }}-apk
           path: dist/apk/*.apk
+
+  # Publish the built EXE + APK to the Releases page (easy, shareable downloads)
+  release:
+    needs: build
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: art }
+      - name: Create / update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.variant }}-build-${{ github.run_number }}"
+          FILES=$(find art -type f \( -name '*.exe' -o -name '*.apk' -o -name '*.zip' \))
+          if [ -z "$FILES" ]; then echo "No EXE/APK were produced — nothing to release."; exit 1; fi
+          echo "Releasing:"; echo "$FILES"
+          gh release create "$TAG" $FILES \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "APEIs Strength — ${{ inputs.variant }} (build ${{ github.run_number }})" \
+            --notes "Automated build. EXE = Windows portable (runs without installing). APK = Android (debug-signed; install via 'allow unknown sources')." \
+          || gh release upload "$TAG" $FILES --repo "$GITHUB_REPOSITORY" --clobber

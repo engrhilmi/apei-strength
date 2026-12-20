@@ -21,11 +21,14 @@
       "app/**/*"
     ],
     "win": {
-      "target": "portable",
-      "icon": "app/icon-512.png"
+      "target": ["nsis", "zip"],
+      "icon": "app/icon-512.png",
+      "artifactName": "APEIs-Strength-Windows.${ext}"
     },
-    "portable": {
-      "artifactName": "APEIs-Strength.exe"
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "APEIs-Strength-Setup.exe"
     }
   },
   "devDependencies": {
