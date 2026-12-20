@@ -34,6 +34,7 @@ on:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: windows-latest, kind: exe }
@@ -93,6 +94,8 @@ jobs:
         with: { distribution: "temurin", java-version: "17" }
       - uses: android-actions/setup-android@v3
         if: matrix.kind == 'apk'
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
       - name: Build APK
         if: matrix.kind == 'apk'
         working-directory: packaging/capacitor
