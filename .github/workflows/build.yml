@@ -110,6 +110,16 @@ jobs:
         shell: bash
         run: node build/stage.js ${{ steps.cfg.outputs.dir }} --icon="${{ steps.icon.outputs.path }}" --name="${{ steps.icon.outputs.name }}"
 
+      - name: Bundle user guides (own build only, so the User guide works offline)
+        if: inputs.variant == 'own'
+        shell: bash
+        run: |
+          if [ -d guides ]; then
+            mkdir -p "${{ steps.cfg.outputs.dir }}/guides"
+            cp guides/*.pdf "${{ steps.cfg.outputs.dir }}/guides/" 2>/dev/null || true
+            echo "bundled guides:"; ls -1 "${{ steps.cfg.outputs.dir }}/guides/" || true
+          fi
+
       # ---- Windows EXE (Tauri: lean native, uses the built-in WebView2) ----
       - uses: dtolnay/rust-toolchain@stable
         if: matrix.kind == 'exe'
