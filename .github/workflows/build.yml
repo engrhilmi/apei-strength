@@ -198,15 +198,15 @@ jobs:
           # requires compileSdk 35. Capacitor 6 compiles against 34 (AGP 8.2.1 max),
           # so force the last SDK-34-compatible WorkManager release.
           g=packaging/capacitor/android/app/build.gradle
-          cat >> "$g" <<'EOF'
-
-configurations.all {
-    resolutionStrategy {
-        force 'androidx.work:work-runtime:2.9.1'
-        force 'androidx.work:work-runtime-ktx:2.9.1'
-    }
-}
-EOF
+          {
+            printf '\n'
+            printf 'configurations.all {\n'
+            printf '    resolutionStrategy {\n'
+            printf "        force 'androidx.work:work-runtime:2.9.1'\n"
+            printf "        force 'androidx.work:work-runtime-ktx:2.9.1'\n"
+            printf '    }\n'
+            printf '}\n'
+          } >> "$g"
           echo "appended resolutionStrategy to $g"
       - name: Generate Android launcher icons
         if: matrix.kind == 'apk'
