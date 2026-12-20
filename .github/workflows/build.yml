@@ -67,7 +67,7 @@ jobs:
 
       - name: Build the web app (demo)
         if: inputs.variant == 'demo'
-        run: node build/make-demo.js --dataset=${{ inputs.dataset }} --days=${{ inputs.days }} --kill-url="${{ inputs.kill_url }}" --contact="${{ inputs.contact }}" --out=${{ steps.cfg.outputs.dir }}/index.html
+        run: node build/make-demo.js --dataset=${{ inputs.dataset }} --days=${{ inputs.days }} --kill-url="${{ inputs.kill_url }}" --contact="${{ inputs.contact }}" --app-version=${{ github.run_number }} --out=${{ steps.cfg.outputs.dir }}/index.html
 
       - name: Write baked Firebase config (full, optional)
         if: inputs.variant == 'full' && inputs.firebase_config != ''
@@ -76,11 +76,11 @@ jobs:
 
       - name: Build the web app (full, baked Firebase)
         if: inputs.variant == 'full' && inputs.firebase_config != ''
-        run: node build/make-full.js --firebase=buyer-fb.json --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --kill-url="${{ inputs.kill_url }}" --out=${{ steps.cfg.outputs.dir }}/index.html
+        run: node build/make-full.js --firebase=buyer-fb.json --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --kill-url="${{ inputs.kill_url }}" --app-version=${{ github.run_number }} --out=${{ steps.cfg.outputs.dir }}/index.html
 
       - name: Build the web app (full, buyer connects own)
         if: inputs.variant == 'full' && inputs.firebase_config == ''
-        run: node build/make-full.js --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --kill-url="${{ inputs.kill_url }}" --out=${{ steps.cfg.outputs.dir }}/index.html
+        run: node build/make-full.js --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --kill-url="${{ inputs.kill_url }}" --app-version=${{ github.run_number }} --out=${{ steps.cfg.outputs.dir }}/index.html
 
       - name: Build the web app (own = personal, real Firebase + APEIs branding, unmodified)
         if: inputs.variant == 'own'
@@ -133,9 +133,25 @@ jobs:
             c.app.windows[0].title=process.argv[1];
             fs.writeFileSync("tauri.conf.json",JSON.stringify(c,null,2));
           ' "${{ steps.icon.outputs.name }}"
+      - name: Enable Tauri auto-updater (optional — only if signing secrets are set)
+        if: matrix.kind == 'exe'
+        shell: bash
+        env:
+          PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          ENDPOINT: ${{ vars.TAURI_UPDATER_ENDPOINT }}
+        run: |
+          if [ -n "$PUBKEY" ] && [ -n "$ENDPOINT" ]; then
+            node build/tauri-updater.js "$PUBKEY" "$ENDPOINT"
+            echo "SP_UPDATER=on" >> $GITHUB_ENV
+          else
+            echo "No TAURI_UPDATER_PUBKEY secret / TAURI_UPDATER_ENDPOINT var — building without auto-updater."
+          fi
       - name: Build the Tauri app
         if: matrix.kind == 'exe'
         working-directory: packaging/tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: tauri build
       - name: Collect EXE
         if: matrix.kind == 'exe'
@@ -144,12 +160,14 @@ jobs:
           mkdir -p dist/exe
           cp packaging/tauri/src-tauri/target/release/bundle/nsis/*.exe "dist/exe/Strength-Portal-Setup.exe" || echo "no installer found"
           cp packaging/tauri/src-tauri/target/release/strength-portal.exe "dist/exe/Strength-Portal-portable.exe" || echo "no portable exe found"
+          # auto-updater artifacts (only present when signing is enabled)
+          cp packaging/tauri/src-tauri/target/release/bundle/nsis/*.sig "dist/exe/" 2>/dev/null || true
           ls -la dist/exe || true
       - uses: actions/upload-artifact@v4
         if: matrix.kind == 'exe'
         with:
           name: Strength-Portal-${{ inputs.variant }}-exe
-          path: dist/exe/*.exe
+          path: dist/exe/*
 
       # ---- Android APK ----
       - uses: actions/setup-java@v4
@@ -174,17 +192,41 @@ jobs:
           mkdir -p assets
           node ../../build/apk-icon.js "../../${{ steps.icon.outputs.path }}" assets/icon.png
           npx @capacitor/assets generate --android || echo "icon generation skipped (keeping default)"
+      - name: Configure Android signing
+        id: sign
+        if: matrix.kind == 'apk'
+        working-directory: packaging/capacitor
+        shell: bash
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "Release keystore found — building a signed, updatable release APK."
+            echo "$KS" | base64 -d > android/app/release.keystore
+            node ../../build/android-sign.js android/app/build.gradle
+            echo "task=assembleRelease" >> $GITHUB_OUTPUT
+            echo "apk=android/app/build/outputs/apk/release/app-release.apk" >> $GITHUB_OUTPUT
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret — building a debug APK (fine for testing; NOT updatable in place). See docs/UPDATES.md."
+            echo "task=assembleDebug" >> $GITHUB_OUTPUT
+            echo "apk=android/app/build/outputs/apk/debug/app-debug.apk" >> $GITHUB_OUTPUT
+          fi
       - name: Build APK
         if: matrix.kind == 'apk'
         working-directory: packaging/capacitor/android
+        env:
+          SP_KS_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SP_KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew ${{ steps.sign.outputs.task }} --no-daemon
       - name: Collect APK
         if: matrix.kind == 'apk'
+        shell: bash
         run: |
           mkdir -p dist/apk
-          cp packaging/capacitor/android/app/build/outputs/apk/debug/app-debug.apk "dist/apk/Strength-Portal.apk"
+          cp "packaging/capacitor/${{ steps.sign.outputs.apk }}" "dist/apk/Strength-Portal.apk"
       - uses: actions/upload-artifact@v4
         if: matrix.kind == 'apk'
         with:
@@ -206,7 +248,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ inputs.variant }}-build-${{ github.run_number }}"
-          FILES=$(find art -type f \( -name '*.exe' -o -name '*.apk' -o -name '*.zip' \))
+          FILES=$(find art -type f \( -name '*.exe' -o -name '*.apk' -o -name '*.zip' -o -name '*.sig' \))
           if [ -z "$FILES" ]; then echo "No EXE/APK were produced — nothing to release."; exit 1; fi
           echo "Releasing:"; echo "$FILES"
           gh release create "$TAG" $FILES \

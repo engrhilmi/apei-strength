@@ -37,6 +37,8 @@ const licenseSecret = (args["license-secret"] && args["license-secret"] !== true
 // or expire an already-activated copy remotely.
 const killUrl = (args["kill-url"] && args["kill-url"] !== true) ? String(args["kill-url"]) : "";
 const contact = (args.contact && args.contact !== true) ? String(args.contact) : owner;
+// this build's version; compared against "latest" in the killUrl JSON to offer updates
+const appVersion = (args["app-version"] && args["app-version"] !== true) ? String(args["app-version"]) : "0";
 
 // optional baked Firebase config (the "I host it for them" path)
 let baked = null;
@@ -173,6 +175,27 @@ async function licCheckOnline(){
 }
 `;
 if (licBlock) must('const DEMO = false;', 'const DEMO = false;\n' + licBlock, "licence block after DEMO");
+
+// 4c) "update available" banner (checks the killUrl JSON for {latest,url})
+const updBlock = !killUrl ? "" : `
+/* ===== paid build: offer an update when a newer version is published ===== */
+(function(){
+  var U=${JSON.stringify(killUrl)}, VER=${JSON.stringify(appVersion)};
+  function cmp(a,b){ var A=String(a).split("."),B=String(b).split("."); for(var i=0;i<Math.max(A.length,B.length);i++){ var x=parseInt(A[i]||"0",10),y=parseInt(B[i]||"0",10); if(isNaN(x)||isNaN(y)) return String(a)===String(b)?0:(String(a)>String(b)?1:-1); if(x!==y) return x>y?1:-1; } return 0; }
+  function banner(ver,link){
+    if(document.getElementById("spUpd")) return;
+    var d=document.createElement("div"); d.id="spUpd";
+    d.style.cssText="position:fixed;left:0;right:0;bottom:0;z-index:2147483646;background:#0b1f4b;color:#fff;font:14px system-ui,Segoe UI,Arial;padding:10px 14px;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;box-shadow:0 -2px 10px rgba(0,0,0,.25)";
+    var s=document.createElement("span"); s.textContent="A newer version ("+ver+") is available.";
+    var a=document.createElement("a"); a.href=link; a.target="_blank"; a.rel="noopener"; a.textContent="Download update"; a.style.cssText="background:#f5c542;color:#0b1f4b;font-weight:700;padding:6px 12px;border-radius:6px;text-decoration:none";
+    var x=document.createElement("button"); x.textContent="Later"; x.style.cssText="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4);padding:6px 10px;border-radius:6px;cursor:pointer"; x.onclick=function(){ d.remove(); };
+    d.appendChild(s); d.appendChild(a); d.appendChild(x); (document.body||document.documentElement).appendChild(d);
+  }
+  async function run(){ try{ var sep=U.indexOf("?")<0?"?":"&"; var r=await fetch(U+sep+"t="+Date.now(),{cache:"no-store"}); if(!r.ok) return; var j=(await r.json())||{}; if(j.latest && j.url && cmp(j.latest,VER)>0) banner(j.latest,j.url); }catch(e){} }
+  if(document.readyState!=="loading") setTimeout(run,3000); else document.addEventListener("DOMContentLoaded",function(){ setTimeout(run,3000); });
+})();
+`;
+if (updBlock) must('const DEMO = false;', 'const DEMO = false;\n' + updBlock, "update block after DEMO");
 
 // 5) gate the app start: licence (if any) -> connect-your-cloud -> start
 const startGate = licenseSecret

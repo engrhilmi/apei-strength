@@ -96,8 +96,9 @@ node build/make-full.js  --owner="Your Company"        # paid copy
 | `docs/MANUAL.md` | **The complete guide (owner + buyer)** |
 | `docs/DISTRIBUTION.md` · `docs/FIREBASE-SETUP.md` · `docs/SYNC.md` | Build cheat-sheet · database setup · how devices sync |
 | `docs/ONBOARD-SCHOOL.md` · `docs/IOS.md` · `docs/NEW-APP-PROMPT.md` | Add a school checklist · iOS requirements · reusable prompt for your next app |
-| `.github/workflows/build.yml` | Main build: Windows EXE (Tauri) + Android APK |
-| `.github/workflows/ios.yml` | iOS scaffold (needs an Apple account to ship) |
+| `docs/UPDATES.md` | **How to issue updates to installed apps** (banner, Android keystore, Tauri updater, Capgo OTA) |
+| `.github/workflows/build.yml` | Main build: Windows EXE (Tauri) + Android APK (release-signed when keystore secrets are set) |
+| `.github/workflows/ios.yml` · `.github/workflows/ota.yml` | iOS scaffold · push Capgo OTA update |
 
 ---
 

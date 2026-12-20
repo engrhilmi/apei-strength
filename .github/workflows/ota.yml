@@ -1,0 +1,72 @@
+name: Push OTA update (Capgo)
+
+# Over-the-air update for the Android app: pushes a new web bundle (the updated
+# index.html) to already-installed apps WITHOUT anyone reinstalling an APK.
+# Requires a Capgo account + its token stored as the CAPGO_TOKEN secret, and the
+# CapacitorUpdater autoUpdate flag turned on in the shipped build. See docs/UPDATES.md.
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Which copy's web bundle to push"
+        type: choice
+        options: [demo, full, own]
+        default: own
+      channel:
+        description: "Capgo channel to publish to"
+        default: "production"
+      kill_url:
+        description: "demo + full: licenses.json kill-switch URL (optional)"
+        default: ""
+      owner:
+        description: "full only: copyright owner name"
+        default: "Strength Portal"
+
+jobs:
+  ota:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+
+      - name: Guard — need a Capgo token
+        id: guard
+        shell: bash
+        env:
+          CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
+        run: |
+          if [ -z "$CAPGO_TOKEN" ]; then
+            echo "No CAPGO_TOKEN secret set — nothing to push. Add it to enable OTA (see docs/UPDATES.md)."
+            echo "ok=no" >> $GITHUB_OUTPUT
+          else
+            echo "ok=yes" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Install build tools
+        if: steps.guard.outputs.ok == 'yes'
+        run: npm install --no-audit --no-fund terser@5 jimp@0.22
+
+      - name: Build the web bundle
+        if: steps.guard.outputs.ok == 'yes'
+        shell: bash
+        run: |
+          mkdir -p packaging/capacitor/www
+          case "${{ inputs.variant }}" in
+            demo) node build/make-demo.js --dataset=multi --days=30 --kill-url="${{ inputs.kill_url }}" --app-version=${{ github.run_number }} --out=packaging/capacitor/www/index.html ;;
+            full) node build/make-full.js --owner="${{ inputs.owner }}" --kill-url="${{ inputs.kill_url }}" --app-version=${{ github.run_number }} --out=packaging/capacitor/www/index.html ;;
+            own)  cp index.html packaging/capacitor/www/index.html ;;
+          esac
+          node build/stage.js packaging/capacitor/www --icon="build/assets/icon-neutral.png" --name="Strength Portal"
+
+      - name: Publish bundle to Capgo
+        if: steps.guard.outputs.ok == 'yes'
+        working-directory: packaging/capacitor
+        env:
+          CAPGO_TOKEN: ${{ secrets.CAPGO_TOKEN }}
+        run: |
+          npx -y @capgo/cli@latest bundle upload \
+            --apikey "$CAPGO_TOKEN" \
+            --path www \
+            --channel "${{ inputs.channel }}" \
+            --bundle "1.0.${{ github.run_number }}"
