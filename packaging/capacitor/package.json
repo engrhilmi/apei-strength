@@ -2,6 +2,9 @@
   "name": "strength-portal-apk",
   "version": "1.0.0",
   "private": true,
+  "dependencies": {
+    "@capgo/capacitor-updater": "^6"
+  },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2",
     "@capacitor/core": "^6.1.2",

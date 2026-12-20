@@ -29,6 +29,7 @@ const out = args.out || `dist/demo-${dataset}/index.html`;
 const killUrl = args["kill-url"] && args["kill-url"] !== true ? String(args["kill-url"]) : "";
 const licenseProject = args["license-project"] && args["license-project"] !== true ? String(args["license-project"]) : "";
 const contact = args.contact && args.contact !== true ? String(args.contact) : "the owner of this software";
+const appVersion = args["app-version"] && args["app-version"] !== true ? String(args["app-version"]) : "0";
 
 // ---- unique id + expiry -----------------------------------------------------
 function rid(n = 8) {
@@ -160,7 +161,9 @@ const SHAREBUILD = {
   killUrl: ${JSON.stringify(killUrl)},
   // ALTERNATIVE: a separate Firebase project id holding licenses/<id> {active,expires}.
   licenseProject: ${JSON.stringify(licenseProject)},
-  contact: ${JSON.stringify(contact)}
+  contact: ${JSON.stringify(contact)},
+  // this build's version; compared against "latest" in the killUrl JSON to offer updates
+  appVersion: ${JSON.stringify(appVersion)}
 };
 function lockScreen(){
   if(document.getElementById("spLock")) return;
@@ -226,6 +229,28 @@ if(typeof SHAREBUILD!=="undefined" && SHAREBUILD.type==="demo"){
 }
 `;
 
+// ---- "update available" banner: checks the killUrl JSON for {latest,url} -----
+const updateBlock = `
+/* ===== shareable build: offer an update when a newer version is published ===== */
+(function(){
+  if(typeof SHAREBUILD==="undefined") return;
+  var U=SHAREBUILD.killUrl, VER=SHAREBUILD.appVersion||"0";
+  if(!U) return;
+  function cmp(a,b){ var A=String(a).split("."),B=String(b).split("."); for(var i=0;i<Math.max(A.length,B.length);i++){ var x=parseInt(A[i]||"0",10),y=parseInt(B[i]||"0",10); if(isNaN(x)||isNaN(y)) return String(a)===String(b)?0:(String(a)>String(b)?1:-1); if(x!==y) return x>y?1:-1; } return 0; }
+  function banner(ver,link){
+    if(document.getElementById("spUpd")) return;
+    var d=document.createElement("div"); d.id="spUpd";
+    d.style.cssText="position:fixed;left:0;right:0;bottom:0;z-index:2147483646;background:#0b1f4b;color:#fff;font:14px system-ui,Segoe UI,Arial;padding:10px 14px;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;box-shadow:0 -2px 10px rgba(0,0,0,.25)";
+    var s=document.createElement("span"); s.textContent="A newer version ("+ver+") is available.";
+    var a=document.createElement("a"); a.href=link; a.target="_blank"; a.rel="noopener"; a.textContent="Download update"; a.style.cssText="background:#f5c542;color:#0b1f4b;font-weight:700;padding:6px 12px;border-radius:6px;text-decoration:none";
+    var x=document.createElement("button"); x.textContent="Later"; x.style.cssText="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4);padding:6px 10px;border-radius:6px;cursor:pointer"; x.onclick=function(){ d.remove(); };
+    d.appendChild(s); d.appendChild(a); d.appendChild(x); (document.body||document.documentElement).appendChild(d);
+  }
+  async function run(){ try{ var sep=U.indexOf("?")<0?"?":"&"; var r=await fetch(U+sep+"t="+Date.now(),{cache:"no-store"}); if(!r.ok) return; var j=(await r.json())||{}; if(j.latest && j.url && cmp(j.latest,VER)>0) banner(j.latest,j.url); }catch(e){} }
+  if(document.readyState!=="loading") setTimeout(run,3000); else document.addEventListener("DOMContentLoaded",function(){ setTimeout(run,3000); });
+})();
+`;
+
 // ---- apply the transforms ---------------------------------------------------
 let html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 function must(find, replace, label) {
@@ -268,7 +293,7 @@ must(schoolLoop,
   "schools loop (student seed)");
 
 // 4) view-only + ribbon, just before the Fire object
-must("const Fire = {", viewOnlyBlock + "\nconst Fire = {", "Fire object");
+must("const Fire = {", viewOnlyBlock + updateBlock + "\nconst Fire = {", "Fire object");
 
 // 5) gate the app start on the trial lock
 must("DB.start().catch(",
