@@ -19,8 +19,14 @@ Firebase — see **[docs/SYNC.md](docs/SYNC.md)**.
 
 | | Windows | Android |
 |---|---|---|
-| **Demo** (view-only, sample data, for advertising) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-10/Strength-Portal-Setup.exe) · [Portable zip](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-10/Strength-Portal-Windows.zip) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-10/Strength-Portal.apk) |
-| **Paid** (full Super Admin, obfuscated) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/full-build-11/Strength-Portal-Setup.exe) · [Portable zip](https://github.com/engrhilmi/apei-strength/releases/download/full-build-11/Strength-Portal-Windows.zip) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/full-build-11/Strength-Portal.apk) |
+| **Demo** (view-only, sample data, for advertising) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-12/Strength-Portal-Setup.exe) · [Portable zip](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-12/Strength-Portal-Windows.zip) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-12/Strength-Portal.apk) |
+| **Paid** (full Super Admin, obfuscated) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/full-build-13/Strength-Portal-Setup.exe) · [Portable zip](https://github.com/engrhilmi/apei-strength/releases/download/full-build-13/Strength-Portal-Windows.zip) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/full-build-13/Strength-Portal.apk) |
+
+**Your personal copy** (real Firebase + APEIs crest icon, syncs with your web app — [why](docs/SYNC.md)):
+
+| | Windows | Android |
+|---|---|---|
+| **Own** (personal use) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/own-build-14/Strength-Portal-Setup.exe) · [Portable zip](https://github.com/engrhilmi/apei-strength/releases/download/own-build-14/Strength-Portal-Windows.zip) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/own-build-14/Strength-Portal.apk) |
 
 - **Windows:** run `Strength-Portal-Setup.exe` (or unzip the portable zip and run the app inside).
 - **Android:** open the `.apk` on the device and allow “install from unknown sources”.
@@ -91,12 +97,12 @@ node build/make-full.js  --owner="Your Company"        # paid copy
 
 ## 🧹 Housekeeping
 
-Older releases (`demo-build-8`, `full-build-9`, and anything earlier) are superseded
-by **demo-build-10** and **full-build-11**. To remove the old ones, run this on your
-own computer (with the GitHub CLI signed in):
+Current builds are **demo-build-12**, **full-build-13** and **own-build-14**. Everything
+earlier (`demo-build-8/10`, `full-build-9/11`) is superseded. To remove the old ones,
+run this on your own computer (with the GitHub CLI signed in):
 
 ```bash
-for t in demo-build-8 full-build-9; do gh release delete "$t" --repo engrhilmi/apei-strength --cleanup-tag --yes; done
+for t in demo-build-8 demo-build-10 full-build-9 full-build-11; do gh release delete "$t" --repo engrhilmi/apei-strength --cleanup-tag --yes; done
 ```
 
 Or delete them by hand on the **Releases** page.
