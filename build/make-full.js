@@ -66,6 +66,15 @@ must('const DEMO = !FIREBASE_CONFIG.apiKey || FIREBASE_CONFIG.apiKey.startsWith(
 // 3) strip the owner's real seed data (unused when live, but must not ship)
 html = html.split("\n").map(l => l.startsWith("const SEED = [") ? "const SEED = [];" : l).join("\n");
 
+// 3b) the built-in local-store seed (const U + a sample teacher) is never used
+//     when live, but it still carries army ranks and the owner's real school
+//     codes in the file — replace it with harmless generic placeholders.
+if (!/const U = \[\[.*?\]\];/s.test(html)) { console.error("seed users (U) not found"); process.exit(1); }
+html = html.replace(/const U = \[\[.*?\]\];/s, 'const U = [["sa","Super Admin","superadmin","ALL"]];');
+if (!/st\.users\["t-jm"\]=\{[^;]*\};/.test(html)) { console.error("seed teacher not found"); process.exit(1); }
+html = html.replace(/st\.users\["t-jm"\]=\{[^;]*\};/,
+  'st.users["t1"]={ uid:"t1", name:"Teacher", role:"teacher", school:"", appt:"Class Teacher", email:"t1@"+LOGIN_DOMAIN, active:true };');
+
 // 4) "Connect your cloud" screen + start gate (injected right after the DEMO flag)
 const connectBlock = `
 /* ===== APEIs paid build: connect-your-cloud setup ===== */

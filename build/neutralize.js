@@ -78,6 +78,20 @@ module.exports = function neutralize(html, opts = {}) {
   lit('Army Public Educational Institutions, Pakistan', 'a private school network');
   lit('Army Public Schools', 'private schools');
 
+  // the owner's real school codes used as built-in examples / defaults
+  lit('const DEFAULT_DC = ["GAPS","APSIS","JM","MidWsk"]', 'const DEFAULT_DC = []');
+  lit('School code: "+"JM, MidWsk, GAPS, GC, BC, APSIS"', 'School code: "+"a school\'s short code"');
+  lit('Jawad · Clerk · GAPS', 'Alex · Clerk · MAIN');
+  lit('gaps.sports', 'main.sports');
+
+  // dormant code internals that still mention ranks/army categories (these
+  // classifiers only ever fire on army data, which no build ships)
+  lit('const feeGuess = c => /shaheed|teaching|\\badm\\b|youth|fata|concession|free|retd/i.test(c)?"":/offr|officer/i.test(c)?"O":/\\bjco/i.test(c)?"J":/\\bnco|sldr|soldier|\\bor\\b/i.test(c)?"N":/^civ/i.test(c)?"C":"";',
+      'const feeGuess = c => "";');
+  lit('String(x).toLowerCase().replace(/\\boffr?s?\\b|\\bofficers?\\b/g,"offrs").replace(/\\bretired\\b/g,"retd").replace(/\\bdefence\\b/g,"def").split(',
+      'String(x).toLowerCase().split(');
+  lit('"categories offrs jcos civ"', '"categories list"');
+
   // ---------- regex swaps (roles, authority, streams, fields, brand) ----------
   const reps = [
     // organisation / brand
@@ -86,19 +100,23 @@ module.exports = function neutralize(html, opts = {}) {
     [/APEIs Peshawar/g, org],
     [/APEIs Strength Portal/g, "Strength Portal"],
     [/APEIs Strength/g, "Strength"],
-    // role labels (specific first)
+    // role labels (specific first). NB: "Section Head", "Principal", "Senior",
+    // "Clerk", "Class Teacher" are ordinary civilian school roles and are kept.
     [/HQ \/ DQ Office/g, "Head Office"],
-    [/Senior \/ Viewer \(read-only\)/g, "Viewer (read-only)"],
-    [/Principal \/ Section Head/g, "Principal"],
-    // approving authority / designations
-    [/DQ Office/g, "Head Office"],
+    // approving authority (DQ = army district HQ term) -> "Head Office".
+    // Case-insensitive so lowercase "DQ office" in prose is caught too.
+    [/DQ ?[Oo]ffice/g, "Head Office"],
     [/DQ entry/g, "Head Office entry"],
     [/DQ approv/g, "Head Office approv"],
     [/DQ users/g, "Head Office users"],
-    [/Section Head/g, "Coordinator"],
     // streams / groups
     [/APSACS/g, "Main"],
     [/APSIS/g, "Cambridge"],
+    // the owner's real school codes used as illustrative examples (help text,
+    // placeholders, report-token samples) -> neutral sample codes
+    [/\bJM\b/g, "MAIN"],
+    [/\bGC\b/g, "EAST"],
+    [/\bBC\b/g, "WEST"],
     // student father-detail fields (were military)
     [/"Father Rank \/ Appt"/g, '"Father Occupation"'],
     [/"Father Service \/ Pak No"/g, '"Father ID No"'],
@@ -115,7 +133,7 @@ module.exports = function neutralize(html, opts = {}) {
   // any remaining capitalised brand / place token in visible text
   // (lowercase apeis_ storage keys are case-sensitive and stay untouched)
   html = html.replace(/Inter-APEIs?/g, "Inter-school");
-  html = html.replace(/APEIs?/g, "").replace(/Peshawar/g, "").replace(/Garrison/g, "");
+  html = html.replace(/APEIs?/g, "").replace(/Peshawar/gi, "").replace(/Garrison/gi, "");
 
   return html;
 };
