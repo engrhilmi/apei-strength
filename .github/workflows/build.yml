@@ -2,6 +2,8 @@ name: Build EXE + APK
 
 # Run from the Actions tab (choose the options), then download the finished
 # Windows .exe and Android .apk from the run's "Artifacts" section.
+# Windows is built with Tauri (lean native, uses WebView2 — a few MB, not ~80 MB);
+# Android with Capacitor. Same single index.html source for both.
 on:
   workflow_dispatch:
     inputs:
@@ -58,8 +60,10 @@ jobs:
         id: cfg
         shell: bash
         run: |
-          if [ "${{ matrix.kind }}" = "exe" ]; then echo "dir=packaging/electron/app" >> $GITHUB_OUTPUT;
-          else echo "dir=packaging/capacitor/www" >> $GITHUB_OUTPUT; fi
+          if [ "${{ matrix.kind }}" = "exe" ]; then DIR="packaging/tauri/dist";
+          else DIR="packaging/capacitor/www"; fi
+          mkdir -p "$DIR"
+          echo "dir=$DIR" >> $GITHUB_OUTPUT
 
       - name: Build the web app (demo)
         if: inputs.variant == 'demo'
@@ -106,20 +110,46 @@ jobs:
         shell: bash
         run: node build/stage.js ${{ steps.cfg.outputs.dir }} --icon="${{ steps.icon.outputs.path }}" --name="${{ steps.icon.outputs.name }}"
 
-      # ---- Windows EXE ----
-      - name: Package Windows installer + zip
+      # ---- Windows EXE (Tauri: lean native, uses the built-in WebView2) ----
+      - uses: dtolnay/rust-toolchain@stable
         if: matrix.kind == 'exe'
-        working-directory: packaging/electron
+      - name: Install Tauri CLI
+        if: matrix.kind == 'exe'
+        run: npm install -g @tauri-apps/cli@^2
+      - name: Generate Tauri app icons
+        if: matrix.kind == 'exe'
+        shell: bash
+        working-directory: packaging/tauri
+        run: tauri icon "../../${{ steps.icon.outputs.path }}"
+      - name: Set product name in Tauri config
+        if: matrix.kind == 'exe'
+        shell: bash
+        working-directory: packaging/tauri/src-tauri
         run: |
-          npm install --no-audit --no-fund
-          npx electron-builder --win
+          node -e '
+            const fs=require("fs");
+            const c=JSON.parse(fs.readFileSync("tauri.conf.json","utf8"));
+            c.productName=process.argv[1];
+            c.app.windows[0].title=process.argv[1];
+            fs.writeFileSync("tauri.conf.json",JSON.stringify(c,null,2));
+          ' "${{ steps.icon.outputs.name }}"
+      - name: Build the Tauri app
+        if: matrix.kind == 'exe'
+        working-directory: packaging/tauri
+        run: tauri build
+      - name: Collect EXE
+        if: matrix.kind == 'exe'
+        shell: bash
+        run: |
+          mkdir -p dist/exe
+          cp packaging/tauri/src-tauri/target/release/bundle/nsis/*.exe "dist/exe/Strength-Portal-Setup.exe" || echo "no installer found"
+          cp packaging/tauri/src-tauri/target/release/strength-portal.exe "dist/exe/Strength-Portal-portable.exe" || echo "no portable exe found"
+          ls -la dist/exe || true
       - uses: actions/upload-artifact@v4
         if: matrix.kind == 'exe'
         with:
           name: Strength-Portal-${{ inputs.variant }}-exe
-          path: |
-            dist/exe/*.exe
-            dist/exe/*.zip
+          path: dist/exe/*.exe
 
       # ---- Android APK ----
       - uses: actions/setup-java@v4
@@ -182,5 +212,5 @@ jobs:
           gh release create "$TAG" $FILES \
             --repo "$GITHUB_REPOSITORY" \
             --title "Strength Portal — ${{ inputs.variant }} (build ${{ github.run_number }})" \
-            --notes "Automated build. EXE = Windows installer (Setup) + portable zip. APK = Android (debug-signed; install via 'allow unknown sources')." \
+            --notes "Automated build. Windows = Tauri (lean, uses WebView2): Setup installer + portable .exe. APK = Android (debug-signed; install via a phone browser + 'allow unknown sources', not WhatsApp)." \
           || gh release upload "$TAG" $FILES --repo "$GITHUB_REPOSITORY" --clobber

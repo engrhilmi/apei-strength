@@ -88,13 +88,14 @@ node build/make-full.js  --owner="Your Company"        # paid copy
 | `build/neutralize.js` | Strips all organisation-specific wording for shareable builds |
 | `build/stage.js` · `build/apk-icon.js` · `build/assets/` | App-icon pipeline (neutral default + APEIs crest; resizes a chosen icon into each build) |
 | `build/licence-manager.html` | Generate licence keys (incl. bulk) and the revocation file |
-| `firestore.rules` / `firebase.json` | Database security rules to deploy |
-| `packaging/electron` · `packaging/capacitor` · `packaging/tauri` | Desktop (Electron), Android/iOS (Capacitor), and the lean native desktop option (Tauri) |
+| `firestore.rules` / `firebase.json` | Database security rules (per-school isolation) to deploy |
+| `test/rules/` | Emulator tests that verify the per-school security rules |
+| `packaging/tauri` · `packaging/capacitor` · `packaging/electron` | Windows (Tauri, lean native), Android/iOS (Capacitor); Electron kept as fallback |
 | `docs/MANUAL.md` | **The complete guide (owner + buyer)** |
 | `docs/DISTRIBUTION.md` · `docs/FIREBASE-SETUP.md` · `docs/SYNC.md` | Build cheat-sheet · database setup · how devices sync |
-| `docs/IOS.md` · `docs/NEW-APP-PROMPT.md` | iOS requirements & scaffold · reusable prompt to build your next sellable app |
-| `.github/workflows/build.yml` | Main build: Windows EXE (Electron) + Android APK |
-| `.github/workflows/tauri.yml` · `.github/workflows/ios.yml` | Lean Tauri Windows EXE · iOS scaffold (needs an Apple account to ship) |
+| `docs/ONBOARD-SCHOOL.md` · `docs/IOS.md` · `docs/NEW-APP-PROMPT.md` | Add a school checklist · iOS requirements · reusable prompt for your next app |
+| `.github/workflows/build.yml` | Main build: Windows EXE (Tauri) + Android APK |
+| `.github/workflows/ios.yml` | iOS scaffold (needs an Apple account to ship) |
 
 ---
 

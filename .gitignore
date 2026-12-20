@@ -18,3 +18,8 @@ packaging/tauri/src-tauri/target/
 packaging/tauri/src-tauri/icons/
 packaging/tauri/src-tauri/gen/
 packaging/tauri/src-tauri/Cargo.lock
+
+# rules test: local copy of the rules the harness pulls in
+test/rules/firestore.rules
+test/rules/firestore-debug.log
+test/rules/node_modules/
