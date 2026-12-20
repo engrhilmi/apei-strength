@@ -11,3 +11,10 @@ buyer-fb.json
 packaging/*/buyer-fb.json
 dist/full-licensed/
 dist/full-*/
+
+# Tauri (generated at build time)
+packaging/tauri/dist/
+packaging/tauri/src-tauri/target/
+packaging/tauri/src-tauri/icons/
+packaging/tauri/src-tauri/gen/
+packaging/tauri/src-tauri/Cargo.lock
