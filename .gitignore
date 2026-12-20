@@ -9,3 +9,5 @@ build/icon.png
 dist/full/
 buyer-fb.json
 packaging/*/buyer-fb.json
+dist/full-licensed/
+dist/full-*/

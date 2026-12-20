@@ -19,16 +19,19 @@ on:
         description: "demo only: trial length in days"
         default: "30"
       kill_url:
-        description: "demo only: URL of your hosted licenses.json (optional)"
+        description: "demo + full: URL of your hosted licenses.json online kill-switch (optional)"
         default: ""
       contact:
-        description: "demo only: who the lock screen says to contact"
+        description: "demo + full: who the lock/activation screen says to contact"
         default: "the owner of this software"
       owner:
         description: "full only: copyright owner name"
-        default: "APEIs"
+        default: "Strength Portal"
       firebase_config:
         description: "full only: paste a buyer's Firebase config JSON to bake in (leave blank = buyer connects their own)"
+        default: ""
+      license_secret:
+        description: "full only: licence-key secret (buyers must enter a key to activate; leave blank = no key required)"
         default: ""
 
 jobs:
@@ -66,11 +69,11 @@ jobs:
 
       - name: Build the web app (full, baked Firebase)
         if: inputs.variant == 'full' && inputs.firebase_config != ''
-        run: node build/make-full.js --firebase=buyer-fb.json --owner="${{ inputs.owner }}" --out=${{ steps.cfg.outputs.dir }}/index.html
+        run: node build/make-full.js --firebase=buyer-fb.json --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --kill-url="${{ inputs.kill_url }}" --out=${{ steps.cfg.outputs.dir }}/index.html
 
       - name: Build the web app (full, buyer connects own)
         if: inputs.variant == 'full' && inputs.firebase_config == ''
-        run: node build/make-full.js --owner="${{ inputs.owner }}" --out=${{ steps.cfg.outputs.dir }}/index.html
+        run: node build/make-full.js --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --kill-url="${{ inputs.kill_url }}" --out=${{ steps.cfg.outputs.dir }}/index.html
 
       - name: Stage icons + manifest
         run: node build/stage.js ${{ steps.cfg.outputs.dir }}
@@ -85,7 +88,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.kind == 'exe'
         with:
-          name: APEIs-Strength-${{ inputs.variant }}-exe
+          name: Strength-Portal-${{ inputs.variant }}-exe
           path: |
             dist/exe/*.exe
             dist/exe/*.zip
@@ -111,11 +114,11 @@ jobs:
         if: matrix.kind == 'apk'
         run: |
           mkdir -p dist/apk
-          cp packaging/capacitor/android/app/build/outputs/apk/debug/app-debug.apk "dist/apk/APEIs-Strength.apk"
+          cp packaging/capacitor/android/app/build/outputs/apk/debug/app-debug.apk "dist/apk/Strength-Portal.apk"
       - uses: actions/upload-artifact@v4
         if: matrix.kind == 'apk'
         with:
-          name: APEIs-Strength-${{ inputs.variant }}-apk
+          name: Strength-Portal-${{ inputs.variant }}-apk
           path: dist/apk/*.apk
 
   # Publish the built EXE + APK to the Releases page (easy, shareable downloads)
@@ -138,6 +141,6 @@ jobs:
           echo "Releasing:"; echo "$FILES"
           gh release create "$TAG" $FILES \
             --repo "$GITHUB_REPOSITORY" \
-            --title "APEIs Strength — ${{ inputs.variant }} (build ${{ github.run_number }})" \
-            --notes "Automated build. EXE = Windows portable (runs without installing). APK = Android (debug-signed; install via 'allow unknown sources')." \
+            --title "Strength Portal — ${{ inputs.variant }} (build ${{ github.run_number }})" \
+            --notes "Automated build. EXE = Windows installer (Setup) + portable zip. APK = Android (debug-signed; install via 'allow unknown sources')." \
           || gh release upload "$TAG" $FILES --repo "$GITHUB_REPOSITORY" --clobber

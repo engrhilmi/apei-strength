@@ -16,6 +16,7 @@
  */
 const fs = require("fs");
 const path = require("path");
+const neutralize = require("./neutralize");
 
 const ROOT = path.resolve(__dirname, "..");
 const args = Object.fromEntries(process.argv.slice(2).map(a => {
@@ -98,6 +99,52 @@ const DATASETS = {
 const SEED = DATASETS[dataset];
 if (!SEED) { console.error("Unknown dataset:", dataset); process.exit(1); }
 
+// ---- civilian people + sample students (neutral, no army references) ---------
+const FIRST = ["Ayesha","Bilal","Hira","Imran","Sana","Omar","Nadia","Kamran","Zara","Faisal","Mahnoor","Usman","Rabia","Danish","Noor","Hassan","Areeba","Talha","Mariam","Ahsan","Saba","Fahad","Iqra","Waleed","Komal","Adnan","Laiba","Yasir","Hina","Bilawal","Sara","Haris","Amna","Zain","Maha","Ali"];
+const LAST = ["Khan","Ahmed","Malik","Sheikh","Qureshi","Siddiqui","Hussain","Raza","Farooq","Iqbal","Javed","Aslam","Nawaz","Rashid","Mahmood","Akhtar","Bhatti","Chaudhry","Saeed","Ansari"];
+let _n = 3; const person = () => FIRST[(_n++) % FIRST.length] + " " + LAST[(_n * 5) % LAST.length];
+
+const codes = SEED.map(s => s.code);
+// staff accounts — Super Admin, Head Office, a read-only Director, one clerk per
+// school, plus a principal and a class teacher for the first school.
+const USERS = [
+  ["sa", "Super Admin (you)", "superadmin", "ALL"],
+  ["hq", "Head Office", "hq", "ALL"],
+  ["dir", "Director (read-only)", "viewer", "ALL"],
+  ["pr-" + codes[0].toLowerCase(), person(), "principal", codes[0]],
+];
+SEED.forEach(s => USERS.push(["c-" + s.code.toLowerCase(), person(), "clerk", s.code]));
+
+const firstCls = SEED[0].rows[0];            // [grp, cl, w, inc, [[sec,g,b],...]]
+const TEACHER = { uid: "t-" + codes[0].toLowerCase(), name: person(), role: "teacher",
+  school: codes[0], tcl: firstCls[1], tsec: firstCls[4][0][0], wing: firstCls[0], appt: "Class Teacher" };
+
+// a few students per section, so demo users can open real-looking lists
+const STUDENTS = [];
+let adm = 1000;
+for (const s of SEED) {
+  for (const [, cl, , , secs] of s.rows) {
+    for (const [sec, g, b] of secs) {
+      for (let i = 0; i < 3; i++) {
+        const girl = g > 0 && (b === 0 || i % 2 === 0);
+        if (girl ? g === 0 : b === 0) continue;
+        adm++;
+        const mo = String(rnd(1, 12)).padStart(2, "0"), da = String(rnd(1, 28)).padStart(2, "0");
+        STUDENTS.push({
+          id: "stu-" + s.code + "-" + adm, school: s.code, admNo: "A" + adm,
+          name: person(), father: FIRST[rnd(0, FIRST.length - 1)] + " " + LAST[rnd(0, LAST.length - 1)],
+          mother: FIRST[rnd(0, FIRST.length - 1)] + " " + LAST[rnd(0, LAST.length - 1)],
+          cl, sec, gender: girl ? "g" : "b", status: "On roll", cat: "",
+          dob: (2010 + rnd(0, 9)) + "-" + mo + "-" + da,
+          contact: "03" + rnd(0, 4) + String(rnd(0, 9999999)).padStart(7, "0"),
+          address: rnd(1, 200) + " " + ["Garden Road", "Park Street", "Mall Road", "Civil Lines", "Model Town"][rnd(0, 4)],
+          admDate: (2020 + rnd(0, 5)) + "-" + mo + "-" + da,
+        });
+      }
+    }
+  }
+}
+
 // ---- injected trial-lock + config (runs inside the app's own script) --------
 const trialBlock = `
 /* ===== APEIs shareable build: trial lock (baked-in date + online off-switch) ===== */
@@ -116,8 +163,8 @@ const SHAREBUILD = {
   contact: ${JSON.stringify(contact)}
 };
 function lockScreen(){
-  if(document.getElementById("apeisLock")) return;
-  var d=document.createElement("div"); d.id="apeisLock";
+  if(document.getElementById("spLock")) return;
+  var d=document.createElement("div"); d.id="spLock";
   d.style.cssText="position:fixed;inset:0;z-index:2147483647;background:#0b1f4b;color:#fff;font-family:system-ui,Segoe UI,Arial;display:flex;align-items:center;justify-content:center;text-align:center";
   d.innerHTML='<div style="max-width:470px;padding:32px"><div style="font-size:42px">\\uD83D\\uDD12</div>'
     +'<h1 style="font-weight:800;margin:14px 0 6px;font-size:24px">Trial ended</h1>'
@@ -186,8 +233,12 @@ function must(find, replace, label) {
   html = html.replace(find, replace);
 }
 
-// 1) cut the live database off (forces built-in DEMO mode)
-must('apiKey: "AIzaSyC4o7bCsrmeZG8Hi20i3GQ0WDMXMR8Nmvc",', 'apiKey: "",', "apiKey");
+// 1) cut the live database off entirely (forces DEMO mode; strips the owner's
+//    real project identifiers, not just the key)
+const fbBlock = html.match(/const FIREBASE_CONFIG = \{[\s\S]*?\n\};/);
+if (!fbBlock) { console.error("FIREBASE_CONFIG block not found"); process.exit(1); }
+html = html.replace(fbBlock[0],
+  'const FIREBASE_CONFIG = { apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: "" };');
 
 // 2) trial lock + SHAREBUILD config, right after the DEMO flag
 must('const DEMO = !FIREBASE_CONFIG.apiKey || FIREBASE_CONFIG.apiKey.startsWith("PASTE");',
@@ -202,6 +253,20 @@ if (html.indexOf("Cedar Public School") < 0 && html.indexOf("Greenfield School")
   console.error("SEED replacement failed"); process.exit(1);
 }
 
+// 3c) replace the seeded staff (civilian names, matching the new schools)
+if (!/const U = \[\[.*?\]\];/s.test(html)) { console.error("seed users (U) not found"); process.exit(1); }
+html = html.replace(/const U = \[\[.*?\]\];/s, "const U = " + JSON.stringify(USERS) + ";");
+if (!/st\.users\["t-jm"\]=\{[^;]*\};/.test(html)) { console.error("seed teacher not found"); process.exit(1); }
+html = html.replace(/st\.users\["t-jm"\]=\{[^;]*\};/,
+  "const _T=" + JSON.stringify(TEACHER) + "; st.users[_T.uid]=Object.assign({email:_T.uid+'@'+LOGIN_DOMAIN,active:true},_T);");
+
+// 3d) seed sample students (and their compact index) inside seed()
+const schoolLoop = "for (const sc of buildSeed()){ const w=sc._w; delete sc._w; st.schools[sc.code]=sc; st.strength[sc.code]={d:{},w,c:{}}; }";
+must(schoolLoop,
+  schoolLoop + "\n    const _STU = " + JSON.stringify(STUDENTS) + ";\n" +
+  "    for(const r of _STU){ st.students[r.id]=r; (st.stuIdx[r.school] ||= {i:{}}); st.stuIdx[r.school].i[r.id]=idxArr(r); }",
+  "schools loop (student seed)");
+
 // 4) view-only + ribbon, just before the Fire object
 must("const Fire = {", viewOnlyBlock + "\nconst Fire = {", "Fire object");
 
@@ -209,6 +274,9 @@ must("const Fire = {", viewOnlyBlock + "\nconst Fire = {", "Fire object");
 must("DB.start().catch(",
      "(TRIAL.dead?Promise.resolve(lockScreen()):(TRIAL.check(),DB.start())).catch(",
      "DB.start");
+
+// 6) strip every remaining army reference (org, ranks, streams, field labels)
+html = neutralize(html, { org: "Sample Education Group" });
 
 // ---- write ------------------------------------------------------------------
 const outPath = path.join(ROOT, out);

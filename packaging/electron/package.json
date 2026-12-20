@@ -1,18 +1,18 @@
 {
-  "name": "apeis-strength-demo",
-  "productName": "APEIs Strength Portal",
+  "name": "strength-portal",
+  "productName": "Strength Portal",
   "version": "1.0.0",
-  "description": "APEIs Strength Portal — evaluation copy",
+  "description": "Strength Portal",
   "main": "main.js",
-  "author": "APEIs",
+  "author": "Strength Portal",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
     "dist": "electron-builder"
   },
   "build": {
-    "appId": "com.apeis.strength.demo",
-    "productName": "APEIs Strength Portal",
+    "appId": "com.strengthportal.app",
+    "productName": "Strength Portal",
     "directories": {
       "output": "../../dist/exe"
     },
@@ -23,12 +23,12 @@
     "win": {
       "target": ["nsis", "zip"],
       "icon": "app/icon-512.png",
-      "artifactName": "APEIs-Strength-Windows.${ext}"
+      "artifactName": "Strength-Portal-Windows.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "APEIs-Strength-Setup.exe"
+      "artifactName": "Strength-Portal-Setup.exe"
     }
   },
   "devDependencies": {

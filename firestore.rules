@@ -1,0 +1,87 @@
+rules_version = '2';
+
+// =============================================================================
+// Strength Portal — Firestore security rules
+//
+// Replaces Firebase "test mode" (which lets ANYONE on the internet read and
+// write your whole database). Deploy these before giving the app to real users.
+//
+//   Deploy from the Firebase console:
+//     Firestore Database -> Rules -> paste this file -> Publish
+//   Or with the CLI (firebase.json in this repo points here):
+//     firebase deploy --only firestore:rules
+//
+// Model: every staff member signs in with email/password; their role is stored
+// in users/{uid}. Guests use anonymous sign-in (QR passes). Nothing is readable
+// or writable without being signed in, and sensitive writes (accounts, roles,
+// settings) are limited to the Super Admin.
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- helpers ----------------------------------------------------------
+    function signedIn()  { return request.auth != null; }
+    function uid()       { return request.auth.uid; }
+    function hasUser()   { return signedIn() && exists(/databases/$(database)/documents/users/$(uid())); }
+    function me()        { return get(/databases/$(database)/documents/users/$(uid())).data; }
+    function active()    { return hasUser() && me().active == true; }
+    function role()      { return hasUser() ? me().role : 'guest'; }
+    function isSA()      { return active() && role() == 'superadmin'; }
+    function isStaff()   { return active() && role() in ['superadmin','hq','principal','clerk','teacher','staff']; }
+    // true until the first Super Admin has run first-time setup (meta/setup)
+    function noSetupYet(){ return !exists(/databases/$(database)/documents/meta/setup); }
+
+    // ---- accounts & setup (admin-only, with a first-run bootstrap) ---------
+    match /users/{userId} {
+      allow read:   if signedIn();
+      // the very first authenticated user may create their own Super Admin
+      // record during first-time setup; afterwards only a Super Admin can.
+      allow create: if isSA()
+                    || (uid() == userId && noSetupYet()
+                        && request.resource.data.role == 'superadmin');
+      allow update, delete: if isSA();
+    }
+
+    match /meta/{doc} {
+      allow read:  if signedIn();
+      allow write: if isSA() || noSetupYet();
+    }
+
+    match /settings/{doc} {
+      allow read:  if signedIn();
+      allow write: if isSA() || role() == 'hq' || noSetupYet();
+    }
+
+    // ---- operational data: any staff may write, any signed-in user reads ---
+    match /schools/{doc}      { allow read: if signedIn(); allow write: if isStaff() || noSetupYet(); }
+    match /strength/{doc}     { allow read: if signedIn(); allow write: if isStaff() || noSetupYet(); }
+    match /students/{doc}     { allow read: if signedIn(); allow write: if isStaff(); }
+    match /stuIdx/{doc}       { allow read: if signedIn(); allow write: if isStaff(); }
+    match /daily/{doc}        { allow read: if signedIn(); allow write: if isStaff(); }
+    match /transactions/{doc} { allow read: if signedIn(); allow write: if isStaff(); }
+    match /transfers/{doc}    { allow read: if signedIn(); allow write: if isStaff(); }
+    match /tfrapps/{doc}      { allow read: if signedIn(); allow write: if isStaff(); }
+    match /waiting/{doc}      { allow read: if signedIn(); allow write: if isStaff(); }
+    match /snapshots/{doc}    { allow read: if signedIn(); allow write: if isStaff(); }
+    match /bankStr/{doc}      { allow read: if signedIn(); allow write: if isStaff(); }
+    match /sessions/{doc}     { allow read: if signedIn(); allow write: if isStaff(); }
+    match /dcare/{doc}        { allow read: if signedIn(); allow write: if isStaff(); }
+    match /dcReq/{doc}        { allow read: if signedIn(); allow write: if isStaff(); }
+    match /requests/{doc}     { allow read: if signedIn(); allow write: if isStaff(); }
+
+    // ---- guest (QR) access: anonymous sign-in may read passes & log a visit -
+    match /guestPasses/{doc}  { allow read: if signedIn(); allow write: if isStaff(); }
+    match /guests/{doc}       { allow read: if signedIn(); allow create: if signedIn(); allow update, delete: if isStaff(); }
+
+    // ---- self-service signup requests (reviewed by the Super Admin) --------
+    match /signups/{userId} {
+      allow read:   if isSA();
+      allow create: if signedIn() && uid() == userId;
+      allow update, delete: if isSA();
+    }
+
+    // ---- everything else is denied ---------------------------------------
+    match /{document=**} { allow read, write: if false; }
+  }
+}
