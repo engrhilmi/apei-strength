@@ -20,6 +20,7 @@
 const fs = require("fs");
 const path = require("path");
 const { obfuscateHtml } = require("./obfuscate");
+const neutralize = require("./neutralize");
 
 const ROOT = path.resolve(__dirname, "..");
 const args = Object.fromEntries(process.argv.slice(2).map(a => {
@@ -92,9 +93,12 @@ must("DB.start().catch(",
      "(fbNeed()?Promise.resolve(connectScreen()):DB.start()).catch(",
      "DB.start");
 
-// 6) obfuscate + copyright header
+// 6) strip every army reference (neutral/civilian product) before obfuscating
+html = neutralize(html, { org: "Education Group" });
+
+// 7) obfuscate + copyright header
 const header =
-  '/*! APEIs Strength Portal \\u2014 licensed copy. \\u00A9 ' + year + ' ' + owner + '. All rights reserved.\n' +
+  '/*! Strength Portal \\u2014 licensed copy. \\u00A9 ' + year + ' ' + owner + '. All rights reserved.\n' +
   '    Unauthorised copying, modification, distribution or reverse engineering is prohibited. */';
 
 (async () => {
