@@ -32,6 +32,21 @@ service cloud.firestore {
     // true until the first Super Admin has run first-time setup (meta/setup)
     function noSetupYet(){ return !exists(/databases/$(database)/documents/meta/setup); }
 
+    // ---- per-school isolation helpers -------------------------------------
+    // A user's own school code, or null for org-wide roles (school == 'ALL').
+    function myschool()   { return (hasUser() && me().school != 'ALL') ? me().school : null; }
+    // Roles that may write/read ONLY their own school's student & strength data.
+    function ownSchool()  { return active() && role() in ['principal','clerk','staff']; }
+    // Roles that may write ANY school's data (headquarters / super admin).
+    function broadWriter(){ return isSA() || (active() && role() == 'hq'); }
+    // Roles that may read EVERY school's individual student records.
+    function seesAllStudents() {
+      return isSA()
+          || (active() && role() == 'hq')
+          || (active() && role() == 'viewer' && me().stuView == true)
+          || (active() && role() == 'staff'  && me().acc == 'stu');
+    }
+
     // ---- accounts & setup (admin-only, with a first-run bootstrap) ---------
     match /users/{userId} {
       allow read:   if signedIn();
@@ -55,9 +70,28 @@ service cloud.firestore {
 
     // ---- operational data: any staff may write, any signed-in user reads ---
     match /schools/{doc}      { allow read: if signedIn(); allow write: if isStaff() || noSetupYet(); }
-    match /strength/{doc}     { allow read: if signedIn(); allow write: if isStaff() || noSetupYet(); }
-    match /students/{doc}     { allow read: if signedIn(); allow write: if isStaff(); }
-    match /stuIdx/{doc}       { allow read: if signedIn(); allow write: if isStaff(); }
+
+    // Strength figures are shared org-wide (everyone sees the totals), but a
+    // school-scoped user may only WRITE their own school's figures.
+    // Doc id == the school code.
+    match /strength/{doc} {
+      allow read:  if signedIn();
+      allow write: if noSetupYet() || broadWriter() || (ownSchool() && doc == myschool());
+    }
+
+    // Individual STUDENT RECORDS are walled per school. A school-scoped user can
+    // only read/write students of their own school; org-wide roles see all.
+    match /students/{doc} {
+      allow read:          if seesAllStudents() || (active() && resource.data.school == myschool());
+      allow create:        if broadWriter() || (ownSchool() && request.resource.data.school == myschool());
+      allow update, delete:if broadWriter() || (ownSchool() && resource.data.school == myschool());
+    }
+    // Student index, keyed by school code.
+    match /stuIdx/{doc} {
+      allow read:  if seesAllStudents() || (active() && doc == myschool());
+      allow write: if broadWriter() || (ownSchool() && doc == myschool());
+    }
+
     match /daily/{doc}        { allow read: if signedIn(); allow write: if isStaff(); }
     match /transactions/{doc} { allow read: if signedIn(); allow write: if isStaff(); }
     match /transfers/{doc}    { allow read: if signedIn(); allow write: if isStaff(); }
