@@ -111,6 +111,9 @@ already-installed apps — they update silently on next launch, no new APK.
 4. From then on, push updates any time with **Actions → "Push OTA update (Capgo)"**.
    No token = the workflow does nothing.
 
+> Note: the Capgo plugin raises the Android minimum to **API 23 (Android 6.0, 2015)**,
+> which covers essentially all devices in use. This is handled automatically in the build.
+
 > Best fit: the "buyer connects their own Firebase" model, where the app code is
 > identical for everyone. If you bake a different Firebase per buyer, OTA would push
 > one code base to all — keep baked-per-buyer copies on manual/keystore updates.

@@ -183,6 +183,13 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npx cap add android
+      - name: Raise minSdk to 23 (Capgo OTA plugin / androidx.work needs API 23+)
+        if: matrix.kind == 'apk'
+        shell: bash
+        run: |
+          f=packaging/capacitor/android/variables.gradle
+          sed -i -E 's/minSdkVersion = [0-9]+/minSdkVersion = 23/' "$f"
+          echo "minSdk now:"; grep -i minSdkVersion "$f" || true
       - name: Generate Android launcher icons
         if: matrix.kind == 'apk'
         working-directory: packaging/capacitor
