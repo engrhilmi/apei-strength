@@ -107,3 +107,42 @@ ships several. The paid copy adapts to however many schools the buyer sets up.
 - A baked-in date or an offline key check can be bypassed by a determined user
   (device clock, local storage); the **online kill-switch** is the
   tamper-resistant layer, so set `--kill-url` for anything you sell.
+
+---
+
+## "Windows protected your PC" (SmartScreen) — what it means
+
+When you run the `.exe`, Windows may show a blue **"Windows protected your PC /
+Microsoft Defender SmartScreen prevented an unrecognized app from starting"**
+box. **This is normal and does not mean the app is unsafe or broken.** It appears
+for *any* Windows app that is **not code-signed** with a paid certificate and has
+not yet built up download "reputation" — including brand-new builds of perfectly
+good software.
+
+### To run it now
+Click **More info** → **Run anyway**. (If "Run anyway" is missing, the window may
+be hiding it — click *More info* first.) You only need to do this once per build
+on a machine.
+
+### To make the warning go away for your buyers (optional)
+The warning is tied to the EXE not being **Authenticode code-signed**. Options,
+cheapest to most trusted:
+
+1. **Live with it** — tell users to click *More info → Run anyway*. Fine for your
+   own schools; a bit unprofessional for paying customers.
+2. **Azure Trusted Signing** (~US$10/month) — Microsoft's cloud code-signing.
+   Cheapest way to get signed builds; removes the "unrecognized app" wording once
+   reputation accrues. Needs a registered business/identity.
+3. **OV code-signing certificate** (~US$150–300/year, e.g. Sectigo/DigiCert) —
+   signs the EXE; SmartScreen warning fades as downloads build reputation.
+4. **EV code-signing certificate** (~US$300–500/year) — removes the SmartScreen
+   warning **immediately** (instant reputation). Best for a product you sell.
+
+Once you have a certificate, the Tauri Windows build can sign automatically in
+CI (same pattern as the Android keystore: add the cert as a secret, and the build
+step signs when the secret is present). Ask the assistant to wire this up when
+you have the certificate — it is not enabled yet because it needs your cert.
+
+> The macOS/iOS equivalent is Apple notarisation/signing, which needs the paid
+> Apple Developer account (see `IOS.md`). Android APKs don't get this warning;
+> they use "allow unknown sources" instead.
