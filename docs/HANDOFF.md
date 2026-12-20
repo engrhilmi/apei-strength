@@ -12,7 +12,7 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-20 (self-contained rewrite + SmartScreen) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-20 (signing deferred) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
 
 ---
 
@@ -304,7 +304,8 @@ Each release has `Strength-Portal-Setup.exe`, `Strength-Portal-portable.exe`,
 - **Windows code-signing** — get a certificate (EV removes the SmartScreen warning
   instantly; Azure Trusted Signing is cheapest) and ask the assistant to wire CI
   signing. This is the one thing standing between you and a fully professional,
-  warning-free Windows launch.
+  warning-free Windows launch. _Owner chose to decide on this later (2026-12-20);
+  builds stay unsigned for now and run via "More info → Run anyway"._
 - **Android in-place updates** — generate a keystore + set the four `ANDROID_*`
   secrets.
 - **Update banner / OTA (optional)** — host a `licenses.json` with `latest`/`url`;
