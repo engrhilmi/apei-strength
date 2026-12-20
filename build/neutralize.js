@@ -55,6 +55,14 @@ module.exports = function neutralize(html, opts = {}) {
   // father-name flag strips military rank prefixes -> civilian titles only
   lit('Lt Col|Maj|Capt|Brig|Col|Gen|Sub|Hav|Nk|Sep|L\\/Nk|Mr|Dr|Engr', 'Mr|Mrs|Ms|Dr|Engr');
 
+  // internal login-email domain (usernames become user@apeis.local) -> neutral
+  lit('apeis\\.local', 'portal\\.local'); // regex-escaped form, e.g. /@apeis\.local$/
+  lit('apeis.local', 'portal.local');
+
+  // internal localStorage key namespace (apeis_* -> sp_*); all are self-contained
+  // string literals, renamed consistently so reads and writes still match
+  lit('apeis_', 'sp_');
+
   // ---------- visible help text / placeholders / examples ----------
   lit('Officers → JCOs → NCOs (each Army, PAF, Navy, FC, Def Paid), then retired, Shaheed family, ISD, War Wounded, APEIs staff, special, and civilian last.',
       'General, Sibling, Staff Child, Scholarship, Management, Alumni, then Fee Concession and any special categories last.');

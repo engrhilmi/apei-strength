@@ -36,23 +36,35 @@ project = one organisation's data. Takes about 5 minutes.
 
 ## 6. First launch = you become Super Admin
 1. After connecting, you'll see **First-time setup**. Enter your name and choose a
-   login + password. (A login like `admin` becomes `admin@apeis.local` behind the
+   login + password. (A login like `admin` becomes `admin@portal.local` behind the
    scenes — just remember the login name.)
 2. That first account is created as **Super Admin**. It starts with **no schools**.
 3. Go to **Setup** to add your schools, then create clerk / teacher / viewer
    accounts.
 
 ## 7. Lock down the database (before real data)
-Test mode (step 2) is open to anyone for ~30 days. For real use, set proper
-Firestore security rules: **Firestore Database → Rules**. If you already run the
-original APEIs app, copy the rules from that project's **Firestore → Rules** into
-the new project. (Share those rules with me and I'll save them in the repo so
-every future buyer project can use the same ones.)
+Test mode (step 2) is open to **anyone on the internet** for ~30 days — never put
+real student data behind it. This repo ships ready-made rules in
+[`firestore.rules`](../firestore.rules):
+
+- **Firestore Database → Rules**, delete what's there, paste the contents of
+  `firestore.rules`, and **Publish**. (Or, with the Firebase CLI:
+  `firebase deploy --only firestore:rules` — `firebase.json` already points to the
+  file.)
+
+What they enforce:
+- nothing is readable or writable unless signed in;
+- only the Super Admin can create/change staff accounts, roles and app settings;
+- any staff member can enter day-to-day data; read-only viewers and QR guests
+  cannot write;
+- the very first sign-in is allowed to bootstrap itself as Super Admin, then that
+  loophole closes automatically.
 
 ## Selling hosting instead
 If you set up the Firebase for a buyer yourself, you can **bake it in** so their
 copy skips the Connect screen entirely:
 ```bash
-node build/make-full.js --firebase=that-buyer-fb.json --owner="APEIs"
+node build/make-full.js --firebase=that-buyer-fb.json --owner="Your Company"
 ```
-or run the GitHub build with the **firebase_config** input filled in.
+or run the GitHub build with the **firebase_config** input filled in. Remember to
+deploy `firestore.rules` to that project too (step 7).

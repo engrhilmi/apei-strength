@@ -163,8 +163,8 @@ const SHAREBUILD = {
   contact: ${JSON.stringify(contact)}
 };
 function lockScreen(){
-  if(document.getElementById("apeisLock")) return;
-  var d=document.createElement("div"); d.id="apeisLock";
+  if(document.getElementById("spLock")) return;
+  var d=document.createElement("div"); d.id="spLock";
   d.style.cssText="position:fixed;inset:0;z-index:2147483647;background:#0b1f4b;color:#fff;font-family:system-ui,Segoe UI,Arial;display:flex;align-items:center;justify-content:center;text-align:center";
   d.innerHTML='<div style="max-width:470px;padding:32px"><div style="font-size:42px">\\uD83D\\uDD12</div>'
     +'<h1 style="font-weight:800;margin:14px 0 6px;font-size:24px">Trial ended</h1>'
@@ -233,8 +233,12 @@ function must(find, replace, label) {
   html = html.replace(find, replace);
 }
 
-// 1) cut the live database off (forces built-in DEMO mode)
-must('apiKey: "AIzaSyC4o7bCsrmeZG8Hi20i3GQ0WDMXMR8Nmvc",', 'apiKey: "",', "apiKey");
+// 1) cut the live database off entirely (forces DEMO mode; strips the owner's
+//    real project identifiers, not just the key)
+const fbBlock = html.match(/const FIREBASE_CONFIG = \{[\s\S]*?\n\};/);
+if (!fbBlock) { console.error("FIREBASE_CONFIG block not found"); process.exit(1); }
+html = html.replace(fbBlock[0],
+  'const FIREBASE_CONFIG = { apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: "" };');
 
 // 2) trial lock + SHAREBUILD config, right after the DEMO flag
 must('const DEMO = !FIREBASE_CONFIG.apiKey || FIREBASE_CONFIG.apiKey.startsWith("PASTE");',
