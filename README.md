@@ -2,7 +2,10 @@
 
 A ready-to-sell school **strength (enrolment) management** app — one file that runs
 as a Windows program and an Android app, backed by the school's own cloud database.
-It ships in two forms: a **demo** you give to prospects, and a **paid** copy you sell.
+It ships in three forms: a **demo** you give to prospects, a **paid** copy you sell,
+and an **own** (personal) copy for your own use that keeps your real branding and
+database. All copies of a given build sync live across laptop + phone through
+Firebase — see **[docs/SYNC.md](docs/SYNC.md)**.
 
 > **New here? You only need two things:** download the app below, and read
 > **[docs/MANUAL.md](docs/MANUAL.md)** (the complete guide). Everything else in this
@@ -56,6 +59,12 @@ Full step-by-step for all of this is in **[docs/MANUAL.md](docs/MANUAL.md)** (Pa
 Easiest — **GitHub → Actions → “Build EXE + APK” → Run workflow**, choose the
 options, then download from the run’s Artifacts / the Releases page.
 
+- **variant:** `demo`, `full` (paid), or `own` (your personal build — real Firebase
+  + APEIs crest icon, nothing neutralised).
+- **App icon:** `demo`/`full` use a neutral default icon; pass **`icon_url`** (a link
+  to a square PNG) to brand a buyer's copy with their own logo. `own` always uses
+  your APEIs crest.
+
 Or locally (Node 18+):
 ```bash
 node build/make-demo.js --dataset=multi --days=30      # demo
@@ -71,10 +80,11 @@ node build/make-full.js  --owner="Your Company"        # paid copy
 | `index.html` | The live source app (never shipped as-is; builds are made from it) |
 | `build/make-demo.js` / `make-full.js` | Produce the demo / paid copies |
 | `build/neutralize.js` | Strips all organisation-specific wording for shareable builds |
+| `build/stage.js` · `build/apk-icon.js` · `build/assets/` | App-icon pipeline (neutral default + APEIs crest; resizes a chosen icon into each build) |
 | `build/licence-manager.html` | Generate licence keys (incl. bulk) and the revocation file |
 | `firestore.rules` / `firebase.json` | Database security rules to deploy |
 | `docs/MANUAL.md` | **The complete guide (owner + buyer)** |
-| `docs/DISTRIBUTION.md` · `docs/FIREBASE-SETUP.md` | Build cheat-sheet · database setup |
+| `docs/DISTRIBUTION.md` · `docs/FIREBASE-SETUP.md` · `docs/SYNC.md` | Build cheat-sheet · database setup · how devices sync |
 | `.github/workflows/build.yml` | The GitHub build that makes the EXE + APK |
 
 ---
