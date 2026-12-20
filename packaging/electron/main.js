@@ -4,7 +4,7 @@ function createWindow(){
   const win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 900, minHeight: 600,
     backgroundColor: "#0b1f4b",
-    title: "APEIs Strength Portal",
+    title: "Strength Portal",
     icon: path.join(__dirname, "app", "icon-512.png"),
     webPreferences: { contextIsolation: true, nodeIntegration: false }
   });
