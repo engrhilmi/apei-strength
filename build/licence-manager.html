@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>APEIs Licence Manager</title>
+<title>Strength Portal — Licence Manager</title>
 <style>
   :root{ --blue:#0b1f4b; --red:#b00020; --line:#d9deea; --ink:#17203a; --mut:#6b7591; }
   *{box-sizing:border-box}
@@ -17,6 +17,7 @@
   label{display:block;font-size:12px;font-weight:600;color:#44506d;margin:8px 0 3px}
   input,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
   .row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .row4{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:10px}
   .btn{border:0;border-radius:8px;padding:8px 14px;font:600 13px system-ui;cursor:pointer}
   .btn.p{background:var(--blue);color:#fff}
   .btn.r{background:var(--red);color:#fff}
@@ -32,41 +33,69 @@
   .hint{font-size:12px;color:#6b7591;line-height:1.5}
   .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
   code{background:#eef1f7;padding:1px 5px;border-radius:4px}
+  .keycell{font:12px ui-monospace,Consolas,monospace;letter-spacing:.3px}
 </style>
 </head>
 <body>
 <header>
-  <h1>APEIs Licence Manager</h1>
-  <p>Issue, revoke and expire the copies you hand out. Everything stays in this browser; you export one <code>licenses.json</code> to host.</p>
+  <h1>Strength Portal — Licence Manager</h1>
+  <p>Generate the keys you sell, and revoke or expire any copy later. Everything stays in this browser; you export files you host or hand out.</p>
 </header>
 <main>
+
+  <!-- ============ BULK KEY GENERATION (paid copies) ============ -->
   <div class="card">
-    <h2>Add / issue a copy</h2>
+    <h2>1 · Generate licence keys (paid copies)</h2>
+    <p class="hint" style="margin-top:0">A key activates a paid copy as Super Admin on first run. Use the <b>same secret</b> you passed to the build
+      (<code>--license-secret</code>). Each key carries its own id so you can deactivate just that copy later.</p>
+    <label>Licence secret (must match the build)</label>
+    <input id="secret" placeholder="e.g. my-very-long-secret-phrase" autocomplete="off" spellcheck="false">
+    <div class="row4" style="margin-top:6px">
+      <div><label>How many copies</label><input id="count" type="number" min="1" max="1000" value="10"></div>
+      <div><label>Expires on (blank = never)</label><input id="kexp" type="date"></div>
+      <div><label>Customer / batch note</label><input id="kwho" placeholder="Greenfield School"></div>
+      <div style="display:flex;align-items:flex-end"><button class="btn p" id="gen" style="width:100%">Generate</button></div>
+    </div>
+    <div class="bar" id="genbar" style="display:none">
+      <button class="btn s" id="csv">Download keys (CSV)</button>
+      <button class="btn s" id="copyk">Copy keys</button>
+      <span class="hint" id="genmsg"></span>
+    </div>
+    <table id="ktbl" style="margin-top:10px;display:none"><thead><tr><th>#</th><th>Licence key (give this to the buyer)</th><th>Id</th><th>Expires</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <!-- ============ DEMO trial copies ============ -->
+  <div class="card">
+    <h2>2 · Add a demo / trial copy (optional)</h2>
+    <p class="hint" style="margin-top:0">For the view-only demo builds, whose id is printed when you run the build
+      (<code>DEMO-XXXX-XXXX</code>). Paid keys you generate above are added to the list below automatically.</p>
     <div class="row">
       <div><label>Licence id (from the build)</label><input id="id" placeholder="DEMO-XXXX-XXXX"></div>
-      <div><label>Given to (your note)</label><input id="who" placeholder="Greenfield School — Mr Khan"></div>
+      <div><label>Given to (your note)</label><input id="who" placeholder="Prospect — Mr Khan"></div>
       <div><label>Expires on (optional)</label><input id="exp" type="date"></div>
     </div>
     <div class="bar">
       <button class="btn p" id="add">Add to list</button>
-      <span class="hint">The id is printed when you run the build, and sits inside the file as <code>licenseId</code>.</span>
     </div>
   </div>
 
+  <!-- ============ Issued list + revocation ============ -->
   <div class="card">
-    <h2>Issued copies</h2>
+    <h2>3 · Issued copies — revoke or expire any of them</h2>
     <table id="tbl"><thead><tr><th>Licence id</th><th>Given to</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody></tbody></table>
-    <p class="hint" id="empty">No copies yet. Add one above, or paste an existing <code>licenses.json</code> below and load it.</p>
+    <p class="hint" id="empty">No copies yet. Generate keys above, add a demo id, or load an existing <code>licenses.json</code> below.</p>
   </div>
 
+  <!-- ============ Publish licenses.json ============ -->
   <div class="card">
-    <h2>Publish — the <code>licenses.json</code> you host</h2>
-    <p class="hint">Upload this file to the URL you set as <code>killUrl</code> in the build. Every demo checks it when it has internet; a revoked or past-expiry id locks on its next open. Re-upload whenever you change something here.</p>
+    <h2>4 · Publish — the <code>licenses.json</code> you host</h2>
+    <p class="hint">Upload this to the URL you set as <code>--kill-url</code> in the build. Every copy checks it when online; a revoked or past-expiry id
+      locks (demo) or deactivates (paid) on its next open. Re-upload whenever you change something here.</p>
     <textarea id="json" readonly></textarea>
     <div class="bar">
       <button class="btn p" id="dl">Download licenses.json</button>
       <button class="btn s" id="copy">Copy</button>
-      <button class="btn s" id="load">Load from pasted JSON</button>
+      <button class="btn s" id="loadbtn">Load from pasted JSON</button>
       <span class="hint" id="msg"></span>
     </div>
   </div>
@@ -81,9 +110,60 @@ var rows = load();
 function dayToMs(d){ if(!d) return null; var t=new Date(d+"T23:59:59"); return isNaN(t)?null:t.getTime(); }
 function msToDay(ms){ if(!ms) return ""; var d=new Date(ms); return d.toISOString().slice(0,10); }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];}); }
-
 function expired(r){ return r.expires && Date.now() > r.expires; }
-function dead(r){ return !!r.revoked || expired(r); }
+
+// ---- key generation (identical algorithm to the built copy's verifier) ----
+function hex(buf){ return [].map.call(new Uint8Array(buf),function(b){return ("0"+b.toString(16)).slice(-2);}).join(""); }
+async function hmac(secret,msg){
+  var enc=new TextEncoder();
+  var k=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  return hex(await crypto.subtle.sign("HMAC",k,enc.encode(msg)));
+}
+function randId(){ var a=new Uint8Array(4); crypto.getRandomValues(a); return hex(a).toUpperCase(); } // 8 hex
+async function makeKey(secret, expMs){
+  var id=randId();
+  var expc = expMs ? Math.floor(expMs/864e5).toString(36).toUpperCase() : "0";
+  var sig=(await hmac(secret, id+"|"+expc)).slice(0,8).toUpperCase();
+  return { key:"SP-"+id+"-"+expc+"-"+sig, id:id, exp:expMs||null };
+}
+
+var lastKeys=[];
+document.getElementById("gen").onclick=async function(){
+  var secret=document.getElementById("secret").value.trim();
+  var n=Math.max(1,Math.min(1000, parseInt(document.getElementById("count").value,10)||1));
+  var expMs=dayToMs(document.getElementById("kexp").value);
+  var who=document.getElementById("kwho").value.trim();
+  if(!secret){ alert("Enter the licence secret you used in the build."); return; }
+  this.disabled=true; var old=this.textContent; this.textContent="Working…";
+  lastKeys=[];
+  var tb=document.querySelector("#ktbl tbody"); tb.innerHTML="";
+  for(var i=0;i<n;i++){
+    var k=await makeKey(secret, expMs);
+    lastKeys.push({ key:k.key, id:k.id, who:who, expires:k.exp });
+    // also track the id in the issued list so it can be revoked later
+    if(!rows.some(function(r){return r.id===k.id;})) rows.push({ id:k.id, who:who, expires:k.exp, revoked:false, paid:true });
+    var tr=document.createElement("tr");
+    tr.innerHTML='<td class="mut">'+(i+1)+'</td><td class="keycell"><b>'+esc(k.key)+'</b></td><td><code>'+esc(k.id)+'</code></td><td>'+(k.exp?esc(msToDay(k.exp)):'<span class="mut">never</span>')+'</td>';
+    tb.appendChild(tr);
+  }
+  save(rows); render();
+  document.getElementById("ktbl").style.display="table";
+  document.getElementById("genbar").style.display="flex";
+  document.getElementById("genmsg").textContent=n+" key"+(n>1?"s":"")+" generated and added to the issued list.";
+  this.disabled=false; this.textContent=old;
+};
+document.getElementById("csv").onclick=function(){
+  var lines=["key,id,customer,expires"];
+  lastKeys.forEach(function(k){ lines.push([k.key,k.id,'"'+String(k.who||"").replace(/"/g,'""')+'"',k.expires?msToDay(k.expires):""].join(",")); });
+  var blob=new Blob([lines.join("\n")],{type:"text/csv"});
+  var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="licence-keys.csv"; a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+};
+document.getElementById("copyk").onclick=function(){
+  var t=lastKeys.map(function(k){return k.key;}).join("\n");
+  navigator.clipboard&&navigator.clipboard.writeText(t);
+  document.getElementById("genmsg").textContent="Keys copied.";
+};
 
 function render(){
   var tb=document.querySelector("#tbl tbody"); tb.innerHTML="";
@@ -94,7 +174,7 @@ function render(){
       : expired(r) ? '<span class="pill dead">expired</span>'
       : '<span class="pill ok">active</span>';
     tr.innerHTML =
-      '<td><code>'+esc(r.id)+'</code></td>'+
+      '<td><code>'+esc(r.id)+'</code>'+(r.paid?' <span class="mut">(paid)</span>':'')+'</td>'+
       '<td>'+esc(r.who||"")+'</td>'+
       '<td>'+(r.expires?esc(msToDay(r.expires)):'<span class="mut">—</span>')+'</td>'+
       '<td>'+status+'</td>'+
@@ -132,14 +212,14 @@ document.getElementById("copy").onclick=function(){
   try{ document.execCommand("copy"); document.getElementById("msg").textContent="Copied."; }catch(e){}
   t.setAttribute("readonly","");
 };
-document.getElementById("load").onclick=function(){
+document.getElementById("loadbtn").onclick=function(){
   var txt=prompt("Paste a licenses.json to merge its revoked/expires into this list:");
   if(!txt) return;
   try{
     var j=JSON.parse(txt), rev=j.revoked||[], exp=j.expires||{};
     var ids={}; rows.forEach(function(r){ids[r.id]=r;});
     rev.forEach(function(id){ if(ids[id]) ids[id].revoked=true; else rows.push({id:id,who:"",expires:exp[id]||null,revoked:true}); });
-    Object.keys(exp).forEach(function(id){ if(ids[id]) ids[id].expires=exp[id]; else if(!rev.indexOf(id)>=0) rows.push({id:id,who:"",expires:exp[id],revoked:false}); });
+    Object.keys(exp).forEach(function(id){ if(ids[id]) ids[id].expires=exp[id]; else if(rev.indexOf(id)<0) rows.push({id:id,who:"",expires:exp[id],revoked:false}); });
     save(rows); render(); document.getElementById("msg").textContent="Loaded.";
   }catch(e){ alert("That is not valid JSON."); }
 };
