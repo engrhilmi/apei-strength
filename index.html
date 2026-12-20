@@ -5668,12 +5668,12 @@ Object.assign(EXTRA_ACT,{ fbEverySave: async () => { const n=Math.max(1,Math.min
    v4.74 — 🏠 Portals home (after sign-in, every portal you may open) · 🔌 SA switches each portal off / on
    ===================================================================== */
 PORTALS.push(
-  {k:"hr", name:"HR & Talent", icon:"🧑‍💼", url:"hr/", show:()=>isSA()||role()==="hq"||role()==="principal"||role()==="clerk"||["rd","da","coord"].includes(me().hrRole)},
+  {k:"hr", name:"HR & Talent", icon:"💼", url:"hr/", show:()=>isSA()||role()==="hq"||role()==="principal"||role()==="clerk"||["rd","da","coord"].includes(me().hrRole)},
   {k:"apply", name:"Online applications page", icon:"🌐", url:"apply/", show:()=>isSA()});
 const PT = [
   {k:"strength", name:"Strength Portal", icon:"🏫", desc:"Strength, students, admissions, attendance, fees, reports", go:"dash", show:()=>true},
   {k:"staff", name:"Staff Portal", icon:"👥", desc:"Teaching, admin & ancillary staff, sanctioned posts, leave", url:"staff/", show:()=>PORTALS[0].show()},
-  {k:"hr", name:"HR & Talent", icon:"🧑‍💼", desc:"CV bank, vacancies, interviews, assessments, cases, ACRs", url:"hr/", show:()=>PORTALS.find(p=>p.k==="hr").show()},
+  {k:"hr", name:"HR & Talent", icon:"💼", desc:"CV bank, vacancies, interviews, assessments, cases, ACRs", url:"hr/", show:()=>PORTALS.find(p=>p.k==="hr").show()},
   {k:"apply", name:"Online applications", icon:"🌐", desc:"The public page where applicants send their CVs", url:"apply/", show:()=>isSA()} ];
 const portalOff = k => !!(ST().portals?.[k]?.off);
 const LAUNCH_DEF = ["superadmin","hq","viewer","principal"];
@@ -7409,7 +7409,7 @@ function pxAccess(){ const r=role(), hr=me().hrRole||"";
     apply:r==="superadmin", cal:true }; }
 const pxList = () => { const A=pxAccess(), R=PX.root; return [
   ["home","🏠","All portals (home)",R+"#portals",true],["strength","🏫","Strength Portal",R+"#dash",A.strength],["staff","👥","Staff Portal",R+"staff/",A.staff],
-  ["hr","🧑‍💼","HR & Talent Portal",R+"hr/",A.hr],["cal","📅","Calendar",R+"#calendar",A.cal],["apply","🌐","Online applications page",R+"apply/",A.apply]].filter(x=>x[4]); };
+  ["hr","💼","HR & Talent Portal",R+"hr/",A.hr],["cal","📅","Calendar",R+"#calendar",A.cal],["apply","🌐","Online applications page",R+"apply/",A.apply]].filter(x=>x[4]); };
 function pxMenuHtml(){ const n=pxNags().length;
   if(simpleOn()&&role()!=="superadmin") return `<span class="pxm noprint">${pxNewItems().length?`<button class="pxpill pxblink" data-pxa="new" title="What's new since your last visit">✨ What's new</button> `:""}${n?`<button class="pxpill due pxblink" data-pxa="due" title="Things you have to do">⚠ ${n} due</button>`:""}</span>`;
   return `<span class="pxm noprint">${pxNewItems().length?`<button class="pxpill pxblink" data-pxa="new" title="What's new since your last visit">✨ What's new</button> `:""}${n?`<button class="pxpill due pxblink" data-pxa="due" title="Things you have to do">⚠ ${n} due</button> `:""}<button class="btn s" data-pxm="1" aria-haspopup="true">${simpleOn()?"🧪 Under preparation ▾":"🏠 Portals ▾"}</button><div class="pxml" hidden role="menu">
@@ -7473,7 +7473,7 @@ const PX_NEW = [
   {v:"5.0",p:["staff"],r:["superadmin","hq"],t:"☑ Tick staff in the Staff list to change post, designation or status of many at once.",go:"#staff"},
   {v:"5.0",p:["staff","home"],r:["all"],t:"🗓 Leave: staff apply online, the Principal approves; clerks enter leave in bulk; leave can be read from an AMS file.",go:"#leave"},
   {v:"5.0",p:["staff","home"],r:["principal","clerk","superadmin","hq"],t:"✅ Staff certification now checks against the latest AMS file, and keeps reminding until done.",go:"#cert"},
-  {v:"5.0",p:["hr","home"],r:["superadmin","hq","rd","da","principal","clerk","coord"],t:"🧑‍💼 HR & Talent is now its own portal, with Admin staff lists, promotions ladder, extra fields and 📈 Analysis & shortlisting.",go:"hr"},
+  {v:"5.0",p:["hr","home"],r:["superadmin","hq","rd","da","principal","clerk","coord"],t:"💼 HR & Talent is now its own portal, with Admin staff lists, promotions ladder, extra fields and 📈 Analysis & shortlisting.",go:"hr"},
   {v:"5.8.1",p:["strength","home"],r:["superadmin"],t:"☑ School lists now show exactly what is ticked, with an All box. Nothing ticked is no longer taken as all.",go:"#guests"},
   {v:"5.8",p:["strength","home"],r:["superadmin"],t:"👁 Tick what a QR code may show: names and class lists, search bar, phone numbers, attendance…",go:"#guests"},
   {v:"5.8",p:["strength","home"],r:["superadmin"],t:"👁 The same ticks for each viewer login: Setup → Users & permissions → What each viewer may see.",go:"#setup?st=users"},
@@ -7692,7 +7692,7 @@ body.hubon #band,body.hubon #nav,body.hubon #annBar,body.hubon .navback{display:
 .hbt.warn{border-color:#e5a3ab;background:#fff6f7}
 .hubgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-bottom:18px}
 .hubcard{display:flex;gap:14px;align-items:flex-start;background:#fff;border:1px solid #dde2ec;border-radius:14px;padding:18px;text-decoration:none;color:#0f1b33;box-shadow:0 2px 8px rgba(10,26,54,.05);transition:transform .15s,box-shadow .15s}
-.hubcard:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(10,26,54,.12);border-color:#c9a227}.hubcard .ic{font-size:34px;line-height:1}.hubcard b{font-size:17px;display:block;margin-bottom:3px}.hubcard small{color:#5b6782}
+.hubcard:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(10,26,54,.12);border-color:#c9a227}.hubcard .ic{font-size:34px;line-height:1;flex:0 0 46px;width:46px;text-align:center;display:flex;align-items:center;justify-content:center}.hubcard>span:not(.ic){flex:1;min-width:0}.hubcard b{font-size:17px;display:block;margin-bottom:3px}.hubcard small{color:#5b6782}
 .hubcard.off{opacity:.6}.hubcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
 .calrow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #edf0f5}.caldt{flex:none;width:54px;text-align:center;border-radius:9px;background:#0a1a36;color:#fff;padding:4px 0;font-weight:800;line-height:1.1}.caldt small{display:block;font-size:10.5px;font-weight:600;color:#e8b931;text-transform:uppercase}
 .calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.calgrid .d{min-height:86px;background:#fff;border:1px solid #e3e7ef;border-radius:8px;padding:4px;font-size:12px}.calgrid .d.o{opacity:.45}.calgrid .d.t{border-color:#c9a227;box-shadow:0 0 0 2px rgba(201,162,39,.3)}
@@ -7701,7 +7701,7 @@ body.hubon #band,body.hubon #nav,body.hubon #annBar,body.hubon .navback{display:
 const portalTiles = () => { const A=pxAccess(); const L=[
   {k:"strength",icon:"🏫",name:"Strength Portal",desc:"Strength, students, admissions, attendance, fees, reports",href:"#dash",show:true},
   {k:"staff",icon:"👥",name:"Staff Portal",desc:"Teaching, admin & ancillary staff, posts, leave, certification",href:"staff/",show:A.staff},
-  {k:"hr",icon:"🧑‍💼",name:"HR & Talent Portal",desc:"CV bank, vacancies, interviews, assessments, cases, ACRs, analysis",href:"hr/",show:A.hr},
+  {k:"hr",icon:"💼",name:"HR & Talent Portal",desc:"CV bank, vacancies, interviews, assessments, cases, ACRs, analysis",href:"hr/",show:A.hr},
   {k:"cal",icon:"📅",name:"Calendar",desc:"Academic, co-curricular and extra-curricular events",href:"#calendar",show:true},
   {k:"school",icon:"🏫",name:"School Portal (in preparation)",desc:"Send your present exam, fee and timetable rules",href:"#ssetup",show:isSA()||["hq","principal","clerk"].includes(role())},
   {k:"apply",icon:"🌐",name:"Online applications page",desc:"The public page where applicants send their CVs",href:"apply/",show:A.apply}]; return L.filter(x=>x.show); };
@@ -7968,7 +7968,7 @@ document.addEventListener("change",e=>{ if(e.target.dataset?.upsec!==undefined){
 { const o=catBoxesHtml; catBoxesHtml=function(...a){ const n=unplaced().length; return (n&&!S.params.cat&&canSeeStudents()?`<div class="note">🧩 <b>${nf(n)}</b> student${n>1?"s are":" is"} counted in the categories but not in strength, because the section in the record does not exist in Setup. <a href="#unplaced">See the names and place them ›</a></div>`:"")+o.apply(this,a); }; }
 
 /* ---------------- 🏫 Strength Portal only ---------------- */
-const SIMPLE_L = {staff:"👥 Staff Portal",hr:"🧑‍💼 HR & Talent Portal",apply:"🌐 Careers page (posts and waiting pool)",ssetup:"🏫 School Portal — preparation",calendar:"📅 Calendar",scert:"✅ Certification of strength and its reminders",deleg:"👥 Delegates",analysis:"📈 Analysis"};
+const SIMPLE_L = {staff:"👥 Staff Portal",hr:"💼 HR & Talent Portal",apply:"🌐 Careers page (posts and waiting pool)",ssetup:"🏫 School Portal — preparation",calendar:"📅 Calendar",scert:"✅ Certification of strength and its reminders",deleg:"👥 Delegates",analysis:"📈 Analysis"};
 for(const n of HIDDEN) if(["calendar","scert","deleg","analysis","ssetup","portals"].includes(n[0])){ const f=n[1]; n[1]=()=>(isSA()||!(n[0]==="portals"?simpleOn():simpleHides(n[0])))&&f(); }
 document.head.insertAdjacentHTML("beforeend",`<style>${["calendar","scert","deleg","analysis","ssetup"].map(k=>`body.smp-${k} #umenu [data-id="${k}"],body.smp-${k} main a[href="#${k}"]`).join(",")},body.smp-staff #umenu a[href^="staff"],body.smp-hr #umenu a[href^="hr"]{display:none!important}</style>`);
 function simplePaint(){ for(const k of SIMPLE_K) document.body.classList.toggle("smp-"+k,!!S.user&&!isSA()&&simpleHides(k)); }

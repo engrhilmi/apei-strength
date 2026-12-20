@@ -6,10 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: "Which copy to build"
+        description: "Which copy to build (own = your personal build: real Firebase + APEIs crest, no neutralising)"
         type: choice
-        options: [demo, full]
+        options: [demo, full, own]
         default: demo
+      icon_url:
+        description: "demo + full: URL of a custom square PNG icon to brand the app (leave blank = neutral default icon)"
+        default: ""
       dataset:
         description: "demo only: sample data"
         type: choice
@@ -48,8 +51,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
 
-      - name: Install build tools (terser for the full build)
-        run: npm install --no-audit --no-fund terser@5
+      - name: Install build tools (terser for the full build, jimp for icons)
+        run: npm install --no-audit --no-fund terser@5 jimp@0.22
 
       - name: Decide output dir
         id: cfg
@@ -75,8 +78,33 @@ jobs:
         if: inputs.variant == 'full' && inputs.firebase_config == ''
         run: node build/make-full.js --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --kill-url="${{ inputs.kill_url }}" --out=${{ steps.cfg.outputs.dir }}/index.html
 
+      - name: Build the web app (own = personal, real Firebase + APEIs branding, unmodified)
+        if: inputs.variant == 'own'
+        shell: bash
+        run: |
+          mkdir -p "$(dirname "${{ steps.cfg.outputs.dir }}/index.html")"
+          cp index.html "${{ steps.cfg.outputs.dir }}/index.html"
+
+      - name: Resolve app icon + name
+        id: icon
+        shell: bash
+        run: |
+          if [ "${{ inputs.variant }}" = "own" ]; then
+            echo "path=build/assets/icon-crest.png" >> $GITHUB_OUTPUT
+            echo "name=APEIs Strength Portal" >> $GITHUB_OUTPUT
+          else
+            IPATH="build/assets/icon-neutral.png"
+            if [ -n "${{ inputs.icon_url }}" ]; then
+              curl -fsSL "${{ inputs.icon_url }}" -o custom-icon.png || true
+              if [ -s custom-icon.png ]; then IPATH="custom-icon.png"; else echo "custom icon download failed - using neutral default"; fi
+            fi
+            echo "path=$IPATH" >> $GITHUB_OUTPUT
+            if [ "${{ inputs.variant }}" = "full" ]; then echo "name=${{ inputs.owner }}" >> $GITHUB_OUTPUT; else echo "name=Strength Portal" >> $GITHUB_OUTPUT; fi
+          fi
+
       - name: Stage icons + manifest
-        run: node build/stage.js ${{ steps.cfg.outputs.dir }}
+        shell: bash
+        run: node build/stage.js ${{ steps.cfg.outputs.dir }} --icon="${{ steps.icon.outputs.path }}" --name="${{ steps.icon.outputs.name }}"
 
       # ---- Windows EXE ----
       - name: Package Windows installer + zip
@@ -101,13 +129,25 @@ jobs:
         if: matrix.kind == 'apk'
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
-      - name: Build APK
+      - name: Prepare Android project
         if: matrix.kind == 'apk'
         working-directory: packaging/capacitor
         run: |
           npm install --no-audit --no-fund
           npx cap add android
-          cd android
+      - name: Generate Android launcher icons
+        if: matrix.kind == 'apk'
+        working-directory: packaging/capacitor
+        shell: bash
+        run: |
+          npm install --no-audit --no-fund @capacitor/assets@3
+          mkdir -p assets
+          node ../../build/apk-icon.js "../../${{ steps.icon.outputs.path }}" assets/icon.png
+          npx @capacitor/assets generate --android || echo "icon generation skipped (keeping default)"
+      - name: Build APK
+        if: matrix.kind == 'apk'
+        working-directory: packaging/capacitor/android
+        run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
       - name: Collect APK
