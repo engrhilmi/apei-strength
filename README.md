@@ -21,14 +21,14 @@ Windows is now a **lean Tauri build** (~2 MB installer / ~8 MB portable).
 
 | | Windows | Android |
 |---|---|---|
-| **Demo** (view-only, sample data, for advertising) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-15/Strength-Portal-Setup.exe) · [Portable](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-15/Strength-Portal-portable.exe) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-15/Strength-Portal.apk) |
-| **Paid** (full Super Admin, obfuscated) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/full-build-16/Strength-Portal-Setup.exe) · [Portable](https://github.com/engrhilmi/apei-strength/releases/download/full-build-16/Strength-Portal-portable.exe) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/full-build-16/Strength-Portal.apk) |
+| **Demo** (view-only, sample data, for advertising) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-34/Strength-Portal-Setup.exe) · [Portable](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-34/Strength-Portal-portable.exe) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-34/Strength-Portal.apk) |
+| **Paid** (full Super Admin, obfuscated) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/full-build-35/Strength-Portal-Setup.exe) · [Portable](https://github.com/engrhilmi/apei-strength/releases/download/full-build-35/Strength-Portal-portable.exe) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/full-build-35/Strength-Portal.apk) |
 
 **Your personal copy** (real Firebase + APEIs crest icon, syncs with your web app — [why](docs/SYNC.md)):
 
 | | Windows | Android |
 |---|---|---|
-| **Own** (personal use) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/own-build-17/Strength-Portal-Setup.exe) · [Portable](https://github.com/engrhilmi/apei-strength/releases/download/own-build-17/Strength-Portal-portable.exe) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/own-build-17/Strength-Portal.apk) |
+| **Own** (personal use) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/own-build-33/Strength-Portal-Setup.exe) · [Portable](https://github.com/engrhilmi/apei-strength/releases/download/own-build-33/Strength-Portal-portable.exe) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/own-build-33/Strength-Portal.apk) |
 
 - **Windows:** run `Strength-Portal-Setup.exe` to install, or `Strength-Portal-portable.exe` to run without installing.
 - **Android:** download the `.apk` **in the phone's browser** (not WhatsApp — it corrupts APKs), then allow “install from unknown sources”.
@@ -104,12 +104,13 @@ node build/make-full.js  --owner="Your Company"        # paid copy
 
 ## 🧹 Housekeeping
 
-Current builds are **demo-build-15**, **full-build-16** and **own-build-17** (lean
-Tauri Windows + APK). Everything earlier is superseded. To remove the old ones, run
-this on your own computer (with the GitHub CLI signed in):
+Current builds are **demo-build-34**, **full-build-35** and **own-build-33** (lean
+Tauri Windows + APK, with the dashboard date picker, dashboard printing, version
+in the menu, and the fixed in-app user guide). Everything earlier is superseded.
+To remove the old ones, run this on your own computer (with the GitHub CLI signed in):
 
 ```bash
-for t in demo-build-8 demo-build-10 demo-build-12 full-build-9 full-build-11 full-build-13 own-build-14 own-tauri-1; do gh release delete "$t" --repo engrhilmi/apei-strength --cleanup-tag --yes; done
+for t in own-build-30 demo-build-31 full-build-32; do gh release delete "$t" --repo engrhilmi/apei-strength --cleanup-tag --yes; done
 ```
 
 Or delete them by hand on the **Releases** page.
