@@ -12,7 +12,7 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–4 shipped: Void→Reversed, DQ gate with suspended strength, parent-request "Approved" → one-click Admit, bulk select + actions on the transfer tabs) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–4 shipped: Void→Reversed, DQ gate with suspended strength, parent-request "Approved" → one-click Admit, bulk select + actions on the transfer tabs; step 5 glitch-sweep review delivered — `docs/TRANSFER-GLITCH-SWEEP.md`, awaiting owner's pick) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
 
 ---
 
@@ -407,7 +407,21 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
         send 0/0, school-accept 0/0, **DQ approve −1/+1**, **DQ regret 0/0**, `pendTfr`
         set→cleared, dashboard pending note and transfers tab render, **zero page errors**.
         (The view-only demo cannot exercise writes, so a writable test build was used.)
-    - **Next:** step 5 (glitch sweep).
+    - **Next:** step 5 (glitch sweep) — now done as a review (see below).
+   - **Transfer workflow — step 5 (glitch sweep).** Reviewed the whole transfer
+     path and wrote the findings to **`docs/TRANSFER-GLITCH-SWEEP.md`** (review only,
+     no code changed, as the owner asked — "list them before changing"). Headline
+     items: 🔴 **#1** `tfrAcceptOps` can create a **duplicate student** at the
+     receiving school in the data-bank builds (always inserts a new record; should
+     reuse by Adm No like the normal entry path — the parent-request Admit path is
+     already safe). 🟡 **#2** parent-request Admit from a **portal** current school
+     adds +1 with no −1 at the source (fine for external APEIs, a process decision
+     for portal-to-portal). 🟡 **#3** DQ "Return for correction" on a transfer bounces
+     it back to "waiting for acceptance" (confirm intended). ⚪ #4 no over-capacity
+     notice on accept/admit; #5 legacy string `outTx` (dead for new installs); #6
+     "Admit ticked" visible to SA with nothing Approved; #7 Transferred requests
+     leave the default list. **Recommended:** fix #1 and #4 (safe, self-contained);
+     #2/#3 need the owner's choice. **Awaiting the owner's pick before changing.**
    - **Transfer workflow — step 4 (bulk select + actions).**
      - **Parent-requests tab (`tfrapps`):** tick column + bulk bar. **✓ Approve ticked**
        (Pending→Approved), **✕ Regret ticked** (→Regret), **✅ Admit ticked** (bulk
