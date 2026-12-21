@@ -12,7 +12,7 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–2 shipped: Void→Reversed, DQ gate with suspended strength) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–3 shipped: Void→Reversed, DQ gate with suspended strength, parent-request "Approved" → one-click Admit at 1st-choice school) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
 
 ---
 
@@ -276,8 +276,15 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
   accepts. Today the clerk-side gate exists but **HQ/SA bypass**; owner wants **DQ
   Office to NOT be able to directly admit** (only *nudge/ask* via message), while
   **Super Admin may still directly admit**.
-- **Wire the transfer-REQUEST (`tfrapps`) approval → the receiving school's
-  acceptance queue** (currently the Status dropdown is only a label — ss2).
+- ~~**Wire the transfer-REQUEST (`tfrapps`) approval → the receiving school's
+  acceptance queue** (currently the Status dropdown is only a label — ss2).~~
+  **DONE (step 3):** an **Approved** `tfrapps` row now shows a **✅ Admit to
+  &lt;1st-choice&gt;** button (visible to that school's clerk and to Super Admin).
+  One click opens a small dialog (class/section/gender/category/Adm No/date) and
+  admits the child as an **inter-APEI arrival (+1)** at the 1st-choice school via
+  `buildTxOps` (bank-safe: creates the student record and the counter inc), then
+  marks the request **Transferred** (`admittedTo`/`admittedTx`/`admittedAt` stored).
+  The sending school records the child leaving on their own side.
 - **Bulk select + bulk actions** for Super Admin (and some for DQ Office) across the
   transfer tabs (ss4, ss6).
 - These touch **live enrolment counts**, so they are staged as a careful, separately
@@ -392,8 +399,25 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
         send 0/0, school-accept 0/0, **DQ approve −1/+1**, **DQ regret 0/0**, `pendTfr`
         set→cleared, dashboard pending note and transfers tab render, **zero page errors**.
         (The view-only demo cannot exercise writes, so a writable test build was used.)
-    - **Next:** step 3 (parent-request "Approved" → intake queue), 4 (bulk actions),
-      5 (glitch sweep).
+    - **Next:** step 4 (bulk actions), 5 (glitch sweep).
+   - **Transfer workflow — step 3 (parent-request "Approved" → one-click Admit).**
+     Option **(B)** as the owner chose. The `tfrapps` "Transfer requests — seniority
+     list" tab is now the intake queue: when a request's **Status** is set to
+     **Approved**, its row shows a **✅ Admit to &lt;1st-choice&gt;** button for that
+     school's clerk and for Super Admin. The button opens a dialog and admits the
+     child as an **inter-APEI arrival (+1)** at the 1st-choice school, then marks the
+     request **Transferred**. The sending school records the child's exit separately
+     (the `tfrapps` request is an application, not the operational `transfers` move).
+      - **Code:** row button + hint in `tfrTableHtml` (~1876), `ACT.tfrAdmit` dialog
+        (~8756, after `admitDlg`), `CHG.tfrAdmitCl` (section refresh, ~8978),
+        `FORMS.tfrAdmit` (~9047, after `FORMS.admit`): uses `buildTxOps` with action
+        `APEI_IN` so it is correct in both strength modes (bank = creates the student
+        record; counter = adds the inc). Guards: only SA or the 1st-choice school's
+        clerk; only while status is `Approved`; respects school lock.
+      - **Verified** (writable test build + Playwright): Admit button renders for SA
+        on an Approved row and the hint shows; one-click admit gives **+1** at the
+        1st-choice school and sets status **Transferred** (`admittedTo`/`admittedTx`);
+        the button is **hidden** for a clerk of another school; **zero page errors**.
 
 ### Key code anchors in `index.html` (for whoever has the file)
 - `const PV = "6.0.0"` — version.

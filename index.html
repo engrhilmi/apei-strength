@@ -1874,13 +1874,14 @@ function tfrFormHtml(){ const X=extraFields("tfrFields"), today=isoDay(Date.now(
 function xInput(id, f, v){ if(f.type==="list") return `<select id="${id}"><option value=""></option>${String(f.options||"").split(",").map(x=>x.trim()).filter(Boolean).map(x=>`<option ${x===v?"selected":""}>${h(x)}</option>`).join("")}</select>`;
   if(f.type==="date") return `<input id="${id}" type="date" value="${h(v)}">`; if(f.type==="number") return `<input id="${id}" type="number" value="${h(v)}">`; return `<input id="${id}" value="${h(v)}">`; }
 function tfrTableHtml(){ const R=tfrList(), X=extraFields("tfrFields"); if(!R.length) return `<div class="empty">No transfer requests for this filter.</div>`;
-  return `<p class="hint" style="margin-top:0">${R.length} request${R.length===1?"":"s"}. <b>Seniority</b> is counted per 1st-choice school and class among Pending / Approved requests.</p><table><tr><th>Seniority</th><th>No.</th><th>Appl date</th><th>Name</th><th>Father</th><th>${h(L("cl"))}</th><th>G/B</th><th>Category</th><th>Contact</th><th>Studying at</th><th>1st choice</th><th>2nd</th>${X.map(f=>`<th>${h(f.label)}</th>`).join("")}<th>Status</th><th>Remarks</th><th>DQ remarks</th><th></th></tr>
+  const canAdmitAny=R.some(t=>t.status==="Approved"&&(isSA()||(role()==="clerk"&&me().school===t.choice1)));
+  return `<p class="hint" style="margin-top:0">${R.length} request${R.length===1?"":"s"}. <b>Seniority</b> is counted per 1st-choice school and class among Pending / Approved requests.${canAdmitAny?` Set a request to <b>Approved</b>, then use its <b>✅ Admit</b> button to put the child on roll (+1) at the 1st-choice school — the request then shows as <b>Transferred</b>.`:""}</p><table><tr><th>Seniority</th><th>No.</th><th>Appl date</th><th>Name</th><th>Father</th><th>${h(L("cl"))}</th><th>G/B</th><th>Category</th><th>Contact</th><th>Studying at</th><th>1st choice</th><th>2nd</th>${X.map(f=>`<th>${h(f.label)}</th>`).join("")}<th>Status</th><th>Remarks</th><th>DQ remarks</th><th></th></tr>
    ${R.map(t=>{ const ed=canTfr(t); return `<tr><td class="n"><b>${t.rank||""}</b></td><td>${h(t.id)}</td><td>${h(isoToDmy(t.appDate))}${t.backdated?` <span class="tag t-mid" title="Entered ${h(fmtDT(t.atMs))} by ${h(t.byName)}">back-dated</span>`:""}</td><td><b>${h(t.name)}</b></td><td>${h(t.father)}</td><td>${h(t.cl)}</td><td>${gTxt(t.gender)}</td><td>${h(catLabel(t.cat))}</td><td>${h(t.contact)}</td><td>${h(t.curSchool==="__other"?t.curExt||"Other APEI":t.curSchool)}</td><td>${h(t.choice1)}</td><td>${h(t.choice2||"")}</td>
      ${X.map(f=>`<td>${h((t.x||{})[f.key]??"")}</td>`).join("")}
      <td>${ed?`<select class="in" data-tf="status" data-id="${h(t.id)}">${tfrSts().map(s=>`<option ${s===t.status?"selected":""}>${h(s)}</option>`).join("")}</select>`:h(t.status)}</td>
      <td>${ed&&role()!=="hq"?`<input class="in" data-tf="remarks" data-id="${h(t.id)}" value="${h(t.remarks)}">`:h(t.remarks)}</td>
      <td>${isSA()||role()==="hq"?`<input class="in" data-tf="dqRemarks" data-id="${h(t.id)}" value="${h(t.dqRemarks)}">`:h(t.dqRemarks)}</td>
-     <td class="stick">${ed?`<button class="btn s" data-act="tfrEdit" data-id="${h(t.id)}">✎ Edit</button> <button class="btn s r" data-act="tfrDel" data-id="${h(t.id)}">Remove</button>`:""}</td></tr>`; }).join("")}</table>`; }
+     <td class="stick">${t.status==="Approved"&&(isSA()||(role()==="clerk"&&me().school===t.choice1))?`<button class="btn s p" data-act="tfrAdmit" data-id="${h(t.id)}" title="Admit this child to ${h(t.choice1)} (+1)">✅ Admit to ${h(t.choice1)}</button> `:""}${ed?`<button class="btn s" data-act="tfrEdit" data-id="${h(t.id)}">✎ Edit</button> <button class="btn s r" data-act="tfrDel" data-id="${h(t.id)}">Remove</button>`:""}</td></tr>`; }).join("")}</table>`; }
 function tfrModels(){ const R=tfrList(), X=extraFields("tfrFields"); return {name:"Transfer_requests",title:"INTER-APEI TRANSFER REQUESTS — BY SENIORITY",sub:[S.params.tch&&"1st choice "+S.params.tch,S.params.tcl&&"Class "+S.params.tcl,S.params.tst||"Pending / Approved"].filter(Boolean).join(" · "),orientation:"landscape",
   models:[tbl(`TRANSFER REQUESTS (${R.length})`,["Seniority","No.","Appl date","Name","Father","Class","G","Category","Contact","Studying at","1st choice","2nd",...X.map(f=>f.label),"Status","Remarks","DQ remarks"],
     R.map(t=>({c:[String(t.rank||""),t.id,isoToDmy(t.appDate),t.name,t.father||"",t.cl,gTxt(t.gender),catLabel(t.cat),t.contact||"",t.curSchool==="__other"?t.curExt||"Other APEI":t.curSchool,t.choice1,t.choice2||"",...X.map(f=>String((t.x||{})[f.key]??"")),t.status,t.remarks||"",t.dqRemarks||""]})))]}; }
@@ -8753,6 +8754,18 @@ const ACT = {
       <div class="f"><label for="adCat">Student category</label><select id="adCat">${cats().map(x=>`<option>${h(x)}</option>`).join("")}</select></div></div>
       <p class="hint">Records a New Admission (+1) and marks the applicant Admitted.</p>
       <div class="row"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn p">Admit</button></div></form>`); },
+  tfrAdmit: el => { const t=S.tfrapps.find(x=>x.id===el.dataset.id); if(!t) return; const sc=S.schools[t.choice1]; if(!sc){ toast("The 1st-choice school no longer exists.",true); return; }
+    const c=sc.classes.find(x=>x.cl===t.cl)||sc.classes[0]; if(!c){ toast(`${t.choice1} has no class in Setup to admit into.`,true); return; }
+    const from=t.curSchool==="__other"?(t.curExt||"another APEI"):t.curSchool;
+    modal(`<h3>Admit ${h(t.name)} into ${h(t.choice1)}</h3><form data-form="tfrAdmit" data-id="${h(t.id)}"><div class="grid" style="grid-template-columns:1fr 1fr">
+      <div class="f"><label for="taCl">Class</label><select id="taCl" data-chg="tfrAdmitCl">${sc.classes.map(x=>`<option ${x===c?"selected":""}>${h(x.cl)}</option>`).join("")}</select></div>
+      <div class="f"><label for="taSec">Section</label><select id="taSec">${secOpts(t.choice1,c)}</select></div>
+      <div class="f"><label for="taGen">Gender</label><select id="taGen"><option value="b" ${t.gender!=="g"?"selected":""}>Boy</option><option value="g" ${t.gender==="g"?"selected":""}>Girl</option></select></div>
+      <div class="f"><label for="taCat">Student category</label><select id="taCat">${cats().map(x=>`<option ${x===t.cat?"selected":""}>${h(x)}</option>`).join("")}</select></div>
+      <div class="f"><label for="taAdm">New Adm / Reg No</label><input id="taAdm" value="${h(t.admNo||"")}"></div>
+      <div class="f"><label for="taDate">Date of joining</label><input id="taDate" type="date" value="${isoDay(Date.now())}" max="${isoDay(Date.now())}"></div></div>
+      <p class="hint">Admits ${h(t.name)} to ${h(t.choice1)} as an inter-APEI arrival from <b>${h(from)}</b> (+1) and marks the request <b>Transferred</b>. The sending school records the child leaving on their own side.</p>
+      <div class="row"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn p">Admit (+1 ${h(t.choice1)})</button></div></form>`); },
   waitDel: el => { const w=S.waiting.find(x=>x.id===el.dataset.id); ask("Remove applicant?", `${h(w.name)} (${h(w.school)} ${h(w.cl)}) will be removed from the list.`, "Remove", async()=>{ await DB.apply({set:[],inc:[],upd:[{col:"waiting",id:w.id,data:{deleted:true,status:"Cancelled"}}]}); toast("Applicant removed."); }); },
   tplEntries, tplWaiting, tplOpening, logXlsx, backupXlsx,
   rTab: el => { S.rtab=el.dataset.id==="wa"&&!canWA()?"design":el.dataset.id; renderView(); },
@@ -8962,7 +8975,8 @@ const CHG = {
   catSchool: el => { S.catSchool=el.value; fillRegion("cTbl",true); }, catCons: el => { S.catCons=el.value; fillRegion("cTbl",true); },
   catGrouped: el => { S.catGrouped=!!el.value; fillRegion("cTbl",true); },
   impCatOpen: el => { const f=el.files[0]; el.value=""; if(f) impCatOpen(f); },
-  acceptCl: el => { const t=S.transfers.find(x=>x.id===el.closest("form").dataset.id); const c=S.schools[t.to].classes.find(x=>x.cl===el.value); $("#aSec").innerHTML=secOpts(t.to,c); }
+  acceptCl: el => { const t=S.transfers.find(x=>x.id===el.closest("form").dataset.id); const c=S.schools[t.to].classes.find(x=>x.cl===el.value); $("#aSec").innerHTML=secOpts(t.to,c); },
+  tfrAdmitCl: el => { const t=S.tfrapps.find(x=>x.id===el.closest("form").dataset.id); const c=S.schools[t.choice1].classes.find(x=>x.cl===el.value); $("#taSec").innerHTML=secOpts(t.choice1,c); }
 };
 document.addEventListener("input", e => { const el=e.target;
   if(el.dataset.live==="find"){ clearTimeout(S.fqT); S.fqT=setTimeout(()=>{ S.params={...S.params,q:el.value.trim()}; if(!S.params.q) delete S.params.q; history.replaceState(null,"",hashFor("find",S.params)); if(S.navStack.length) S.navStack[S.navStack.length-1]=location.hash; fillRegion("fList",true); fillRegion("fCover",true); },180); return; }
@@ -9031,6 +9045,20 @@ const FORMS = {
   admit: async f => { const w=S.waiting.find(x=>x.id===f.dataset.id); const ops=opsNew(), sec=$("#adSec").value;
     const txId=txToOps(ops,{school:w.school,action:"NEW",cl:w.cl,sec,gender:$("#adGen").value,cat:$("#adCat").value,name:w.name,father:w.father||"",dob:parseDob(w.dob)||"",admNo:$("#adAdm").value.trim(),remarks:"From waiting list",waitId:w.id});
     ops.upd.push({col:"waiting",id:w.id,data:{status:"Admitted",admittedTx:txId,updatedAt:TS,updatedBy:me().name||""}}); await DB.apply(ops); closeModal(); toast(`${w.name} admitted to ${w.cl} - ${sec}.`); },
+  tfrAdmit: async f => { const t=S.tfrapps.find(x=>x.id===f.dataset.id); if(!t) return; if(!(isSA()||(role()==="clerk"&&me().school===t.choice1))){ toast("Only the 1st-choice school can admit this child.",true); return; }
+    if(t.status!=="Approved"){ toast("This request is not Approved — set its status to Approved first.",true); return; }
+    const code=t.choice1; if(isLocked(code)){ toast(LOCK_MSG,true); return; }
+    const cl=$("#taCl").value, sec=$("#taSec").value, adm=$("#taAdm").value.trim(), gender=$("#taGen").value, cat=$("#taCat").value, date=$("#taDate").value;
+    if(!adm){ toast("Adm / Reg No is required.",true); $("#taAdm").focus(); return; }
+    const from=t.curSchool==="__other"?(t.curExt||"other APEI"):t.curSchool;
+    const ops=opsNew();
+    const tx={ school:code, action:"APEI_IN", cl, sec, gender, cat, name:t.name, father:t.father||"", dob:parseDob(t.dob)||"", admNo:adm, ext:from, remarks:`Transfer request ${t.id} from ${from}`, eff:date };
+    const effMs=effFromDate(date); if(effMs) tx.effMs=effMs;
+    try{ await ensureStu(code); }catch(e){}
+    let txId; try{ buildTxOps(ops,tx); txId=tx.id; }catch(e){ toast(e.message,true); return; }
+    ops.upd.push({col:"tfrapps",id:t.id,data:{status:"Transferred",admittedTx:txId||"",admittedTo:code,admittedAt:TS,updatedAt:TS,updatedBy:me().name||""}});
+    try{ await DB.apply(ops); }catch(e){ toast("Not saved: "+e.message,true); return; }
+    closeModal(); toast(`${t.name} admitted to ${code} ${cl} - ${sec}. Request marked Transferred.`); },
   acceptTfr: async f => { const t=S.transfers.find(x=>x.id===f.dataset.id); if(!t) return; const ops=opsNew(); const cl=$("#aCl").value, sec=$("#aSec").value, adm=$("#aAdm").value.trim(), date=$("#aDate")?.value||"";
     if(role()==="hq"){ toast("The DQ Office approves transfers on the Approvals page; it cannot admit directly.",true); return; }
     try{ await ensureStu(t.to); }catch(e){}
