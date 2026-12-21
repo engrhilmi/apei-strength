@@ -12,7 +12,7 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–3 shipped: Void→Reversed, DQ gate with suspended strength, parent-request "Approved" → one-click Admit at 1st-choice school) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–4 shipped: Void→Reversed, DQ gate with suspended strength, parent-request "Approved" → one-click Admit, bulk select + actions on the transfer tabs) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
 
 ---
 
@@ -285,8 +285,16 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
   `buildTxOps` (bank-safe: creates the student record and the counter inc), then
   marks the request **Transferred** (`admittedTo`/`admittedTx`/`admittedAt` stored).
   The sending school records the child leaving on their own side.
-- **Bulk select + bulk actions** for Super Admin (and some for DQ Office) across the
-  transfer tabs (ss4, ss6).
+- ~~**Bulk select + bulk actions** for Super Admin (and some for DQ Office) across the
+  transfer tabs (ss4, ss6).~~ **DONE (step 4):** (a) **Parent-requests tab** now has a
+  tick column + bulk bar: **✓ Approve ticked** (Pending→Approved), **✕ Regret ticked**,
+  and **✅ Admit ticked** (bulk one-click admit of Approved rows, +1 each into the first
+  section of their class). (b) **In-transit transfers tab** has tick columns: **✕ Reject
+  ticked** (incoming, SA / receiving clerk) and **✕ Cancel ticked** (outgoing, SA /
+  sending clerk) — both zero-strength-change. (c) The **Approvals page already** provides
+  the DQ Office's bulk **Approve / Return / Reject** for the operational transfer
+  approvals (type `tfr`), so that side needed no change. Operational "accept & allot"
+  stays per-student by design (each needs its own class/section).
 - These touch **live enrolment counts**, so they are staged as a careful, separately
   reviewed phase rather than bundled with the marketing/heading work.
 - **No user cap exists** anywhere in the code — a Super Admin can create unlimited
@@ -399,7 +407,30 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
         send 0/0, school-accept 0/0, **DQ approve −1/+1**, **DQ regret 0/0**, `pendTfr`
         set→cleared, dashboard pending note and transfers tab render, **zero page errors**.
         (The view-only demo cannot exercise writes, so a writable test build was used.)
-    - **Next:** step 4 (bulk actions), 5 (glitch sweep).
+    - **Next:** step 5 (glitch sweep).
+   - **Transfer workflow — step 4 (bulk select + actions).**
+     - **Parent-requests tab (`tfrapps`):** tick column + bulk bar. **✓ Approve ticked**
+       (Pending→Approved), **✕ Regret ticked** (→Regret), **✅ Admit ticked** (bulk
+       admit of Approved rows: +1 each into the first section of their class at the
+       1st-choice school, request→Transferred; skips locked schools / missing classes
+       with a note). Each bulk action shows a confirm dialog listing the children.
+     - **In-transit transfers tab:** tick columns on both panels. **✕ Reject ticked**
+       (incoming — SA or the receiving clerk, only `sent`/`pending` rows) and **✕ Cancel
+       ticked** (outgoing — SA or the sending clerk) — both leave strength unchanged
+       (clear `pendTfr`, no void since the out was suspended).
+     - **Approvals page** already had DQ bulk **Approve / Return / Reject** for `tfr`
+       approvals, so no change there.
+      - **Code:** `tfrTableHtml` (~1876, tick column + bulk bar), `tfrTable` (~1457, now
+        takes an optional `bulk` descriptor for the in-transit panels), `tIn`/`tOut`
+        regions (~1450, pass the bulk descriptors), ACT `tfrBulkStatus` / `tfrBulkAdmit` /
+        `tfrBulkReject` / `tfrBulkCancel` / `tfrTickNone` / `tfrMoveTickNone` (~8924),
+        ticked-count listeners for `#tList` / `#tIn` / `#tOut` (~3766). Reuses the app's
+        existing `data-sel` / `data-selall` select-all infrastructure.
+      - **Verified** (writable test build + Playwright): bulk Approve → both Approved;
+        bulk Admit → **+2** strength and both Transferred; bulk Reject → both rejected,
+        strength unchanged; bulk Cancel → persisted `cancelled` in the store and dropped
+        from the active list (correct — `cancelled` is not in the active-load filter),
+        strength unchanged; **zero page errors**.
    - **Transfer workflow — step 3 (parent-request "Approved" → one-click Admit).**
      Option **(B)** as the owner chose. The `tfrapps` "Transfer requests — seniority
      list" tab is now the intake queue: when a request's **Status** is set to
