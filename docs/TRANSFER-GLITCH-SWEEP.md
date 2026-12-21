@@ -20,7 +20,13 @@ Severity: **🔴 should fix** · **🟡 worth a decision** · **⚪ cosmetic**.
 
 ---
 
-## 🔴 1. Operational transfer-accept can create a **duplicate student** at the receiving school
+## 🔴 1. ✅ FIXED — Operational transfer-accept could create a **duplicate student** at the receiving school
+_Fixed 2026-12-21: `tfrAcceptOps` now looks up `findStuByAdm(t.to, admNo)` and, if a
+record with that Adm No already exists at the receiving school, **updates** it to
+On-roll (class, section, `prevSchool`) instead of inserting a second record.
+Verified with the writable test build: a pre-existing record was reused (one
+record, On-roll), strength +1, no duplicate, zero page errors._
+
 **Where:** `tfrAcceptOps()` (the function that runs when the DQ Office approves
 an inter-APEI transfer, and when a Super Admin admits directly).
 **What happens:** it **always inserts a brand-new student record** at the
@@ -74,11 +80,12 @@ confirming — the alternative reading is “approve with a note”. No strength
 changes either way. Decide whether “Return” should (i) bounce it back to the
 school to re-allot (current) or (ii) just add a remark and keep the allotment.
 
-## ⚪ 4. No over-capacity notice on transfer-accept / parent-admit
-**Where:** `tfrAcceptOps`, `tfrAdmit`, bulk admit.
-**What happens:** the normal daily-entry screen warns “⚠ Section now over
-capacity”; the transfer-accept and parent-admit paths don’t. Purely a heads-up;
-nothing breaks.
+## ⚪ 4. ✅ FIXED — No over-capacity notice on transfer-accept / parent-admit
+**Where:** Super Admin direct-accept, parent-request single Admit, parent-request
+bulk Admit.
+_Fixed 2026-12-21: added an `overCap(code, cl, sec)` helper and a “⚠ Section now
+over capacity.” note to those three toasts (bulk Admit lists each over-capacity
+section). Verified the helper flips true/false against the section cap._
 
 ## ⚪ 5. Legacy string `outTx` is not reversed on a DQ reject
 **Where:** `apprDecide` reject branch only clears `pendTfr` / relies on
@@ -102,8 +109,7 @@ clarity.
 
 ---
 
-### Recommendation
-Fix **#1** (a genuine data-bank duplication bug) and **#4** (a one-line
-over-capacity heads-up) — both are safe and self-contained. **#2** and **#3** are
-process decisions: tell me which option you want and I’ll implement it. **#5–#7**
-can be left as-is.
+### Status
+**#1 and #4 are fixed** (shipped — see the ✅ notes above). **#2** and **#3** are
+process decisions still open: tell me which option you want and I’ll implement it.
+**#5–#7** left as-is.
