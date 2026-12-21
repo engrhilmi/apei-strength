@@ -12,7 +12,7 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-21 (selling playbook + marketing assets + transfer-heading fix) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow: design approved, step 1 "Void→Reversed" shipped) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
 
 ---
 
@@ -350,6 +350,29 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
     - Diagnosed all 6 transfer screenshots (see §9a); the deeper transfer-workflow
       changes (DQ third-check enforcement, request→queue wiring, bulk actions) are
       staged as the next phase.
+16. **Transfer-workflow overhaul — design approved, build started (2026-12-21):**
+    - **Design doc:** `docs/superpowers/specs/2026-12-21-transfer-workflow-design.md`
+      (owner-approved). Agreed model: an inter-APEI transfer changes **no official
+      strength on either school until DQ Office approves** — both the −1 (sender) and
+      +1 (receiver) are **suspended**; both schools see a small "pending — in transit"
+      note meanwhile. Order: sending school records out → **receiving school accepts &
+      allots class/section (suspended)** → **DQ approves → it enters strength**. DQ can
+      only **Approve / Regret / Nudge** (no admit); **Super Admin** keeps direct-admit;
+      DQ on **every** inter-APEI transfer. Parent "Transfer requests": marking
+      **Approved** drops the child into the 1st-choice school's **intake queue** for
+      one-click admit. Plus **bulk select/actions** and the **Void→Reversed** rename.
+      Approach **A** (extend the existing state machine) chosen over a new Intake module.
+      Built as **5 small, demo-tested PRs**.
+    - **Step 1 shipped:** **"Void" → "Reversed"** across the UI (Super Admin button,
+      status tag, Log filter "Reversed only", activity/scorecard headers, confirm
+      dialogs with plainer utility wording — "no longer counts toward strength; stays in
+      the log as a record"). **Display-only** — the stored Firestore value `"void"` and
+      all internal identifiers (`voidTx`, `bulkVoid`, `voidToOps`, `voidReason`, …) are
+      unchanged, so nothing breaks. Clerks already saw "Undo"; that's kept. Verified in a
+      demo build (Playwright, Super Admin): Log shows "Reversed only", no "Void/Voided"
+      text remains, **zero page errors**.
+    - **Next:** step 2 (inter-APEI DQ gate + suspension), then 3 (parent-request intake
+      queue), 4 (bulk actions), 5 (glitch sweep).
 
 ### Key code anchors in `index.html` (for whoever has the file)
 - `const PV = "6.0.0"` — version.
