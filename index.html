@@ -1441,7 +1441,7 @@ function admTabs(cur){ const inc=S.transfers.filter(t=>t.status==="pending"&&(is
   return `<div class="subtabs">${[...(canEntry()?[["entry","📥 Daily entry — admissions & withdrawals","entry"]]:[]),["new","📝 New admissions — waiting list","waiting"],["tests","🧪 Test results & merit list","tests"],["tfr","📋 Transfer requests — seniority list","waiting"],["moves",`🔁 Transfers between APEIs — in transit${inc?` <span class="badge">${inc}</span>`:""}`,"transfers"]].map(([k,l,v])=>`<button class="pill ${cur===k?"on":""}" ${v!=="waiting"?`data-act="go" data-id="${v}"`:`data-act="go" data-id="waiting" data-p="tab=${k}"`}>${l}</button>`).join("")}</div>`; }
 const HIDDEN_T = HIDDEN.push(["transfers",()=>role()!=="viewer"]);
 VIEWS.transfers = {
-  shell:()=>`${admTabs("moves")}<div class="panel"><h2>Incoming — waiting for acceptance</h2><div class="scroll" id="tIn"></div></div><div class="panel"><h2>Outgoing — sent by your school</h2><div class="scroll" id="tOut"></div>
+  shell:()=>`${admTabs("moves")}<div class="panel"><h2>Incoming — waiting for acceptance${(isSA()||role()==="hq")?" (all schools)":""}</h2><div class="scroll" id="tIn"></div></div><div class="panel"><h2>Outgoing — ${(isSA()||role()==="hq")?"sent by all schools":"sent by your school"}</h2><div class="scroll" id="tOut"></div>
    <p class="hint">Transfers between the schools of this portal are two-step: the sender records <b>${h(AL("APEI_OUT"))}</b> (−1 there), the receiver accepts here and picks the section (+1 there). Transfers to or from an APEI outside the portal are a single entry on the Entry tab.</p></div>`,
   regions:{
     tIn(){ const all=isSA()||role()==="hq"; const Lr=S.transfers.filter(t=>["pending","accept_wait"].includes(t.status) && (all || t.to===mySchool()));

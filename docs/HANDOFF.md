@@ -12,7 +12,7 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-20 (signing deferred) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-21 (selling playbook + marketing assets + transfer-heading fix) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
 
 ---
 
@@ -225,9 +225,65 @@ it in-app (connect-your-cloud). Deploy `firestore.rules` to that project.
 SmartScreen/signing section) · `UPDATES.md` (the 4 update mechanisms, with the
 keytool/keygen commands) · `ONBOARD-SCHOOL.md` · `FIREBASE-SETUP.md` · `SYNC.md` ·
 `IOS.md` · `NEW-APP-PROMPT.md` (a reusable master prompt for building future
-sellable apps the same way) · `HANDOFF.md` (this file). You do **not** need to read
-them to understand the project — their essentials are inlined here — but they exist
-in the repo/zip for depth.
+sellable apps the same way) · **`SELLING.md`** (business playbook: 3 delivery
+models — one-time sale / you-host-per-buyer rent / SaaS — with suggested rates,
+cancellation methods, the free SmartScreen fix, economical hosting/VPS options,
+Google Play, licence-key recap, and sales-tracking) · **`BUYER-QUICKSTART.md`**
+(one-page, non-technical onboarding for a new buyer: first-run "connect your cloud"
+explained, logins, roles, where the apps are) · **`marketing/`** (the self-
+explaining poster `poster.html` + rendered `Strength-Portal-Poster.png`, and the
+`Strength-Portal-Sales-Tracker.xlsx` customer/income workbook) · `HANDOFF.md` (this
+file). You do **not** need to read them to understand the project — their essentials
+are inlined here — but they exist in the repo/zip for depth.
+
+---
+
+## 9a. Transfer systems (two separate things — important before touching transfers)
+
+There are **two independent "transfer" features**; do not confuse them:
+
+1. **Transfer requests — `tfrapps` collection** (subtab "📋 Transfer requests —
+   seniority list"). Parents/applicants asking to move a child **into** an APEI.
+   This is a **waiting/seniority list**; its Status dropdown (Pending / Approved /
+   Transferred / Regret / Withdrawn) is **just a label** on the request — changing
+   it does **not** currently move a student or notify a receiving school.
+   - **Seniority** is ranked **per group** `k = choice1 + "|" + class` (per
+     first-choice school + class), so two rows legitimately show the **same**
+     seniority number when they belong to **different** school/class groups — this
+     is **by design**, not a bug (answers screenshot ss1).
+   - Right-side actions are **Edit** / **Remove** only; there is **no bulk select**
+     yet (ss4).
+
+2. **Inter-APEI transfers — `transfers` collection** (subtab "🔁 Transfers between
+   APEIs — in transit"). The operational **two-step move** between two schools that
+   are both on the portal: sender records **APEI-OUT** (−1 there, status `pending`),
+   receiver **accepts** here and picks the section (+1 there).
+   - `tIn` (Incoming) / `tOut` (Outgoing) regions already show **all schools** for
+     Super Admin / HQ (`const all = isSA() || role()==="hq"`). Only the **panel
+     headings** used to say "your school"; now fixed to say "(all schools)" /
+     "sent by all schools" for SA/HQ (answers ss5).
+   - **A DQ/HQ approval gate already exists** but is partial: `acceptTfr`
+     (~line 9019) only routes through an approval step **when `role()==="clerk" &&
+     apprOn("tfr")`** — it sets status `accept_wait` and creates an approval item.
+     **SA and HQ acceptances complete immediately (bypass).** `apprOn("tfr")` =
+     `(ST().apprOff||[]).indexOf("tfr") < 0` → **ON by default** (toggle lives in the
+     `apprOff` list in Setup/settings).
+
+### Owner's requested transfer-workflow changes (NEXT PHASE — not yet done)
+From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
+- **Mandatory DQ "third check" for inter-APEI transfers:** sender → **DQ Office
+  approves** → receiving school's "waiting for approval" tab → receiving clerk
+  accepts. Today the clerk-side gate exists but **HQ/SA bypass**; owner wants **DQ
+  Office to NOT be able to directly admit** (only *nudge/ask* via message), while
+  **Super Admin may still directly admit**.
+- **Wire the transfer-REQUEST (`tfrapps`) approval → the receiving school's
+  acceptance queue** (currently the Status dropdown is only a label — ss2).
+- **Bulk select + bulk actions** for Super Admin (and some for DQ Office) across the
+  transfer tabs (ss4, ss6).
+- These touch **live enrolment counts**, so they are staged as a careful, separately
+  reviewed phase rather than bundled with the marketing/heading work.
+- **No user cap exists** anywhere in the code — a Super Admin can create unlimited
+  logins (confirmed; answers the "how many users" question).
 
 ---
 
@@ -273,6 +329,27 @@ in the repo/zip for depth.
     yet wired in CI — it needs the owner's certificate.**
 14. **Self-contained backup** — rewrote this file to stand alone without the repo,
     and provided a full project ZIP to the owner.
+15. **Selling playbook + marketing + transfer-heading fix (2026-12-21):**
+    - **`docs/SELLING.md`** — full business playbook (3 delivery models with
+      suggested rates, cancellation, free SmartScreen fix = lead with the web
+      version, economical hosting/VPS, Google Play, licence keys, no user cap,
+      sales tracking).
+    - **`docs/BUYER-QUICKSTART.md`** — one-page non-technical buyer onboarding
+      (explains the first-run "connect your cloud" screen that non-technical buyers
+      found confusing).
+    - **`docs/marketing/`** — a self-explaining promotional **poster** (HTML source
+      + rendered PNG, 1080×1350) and a **sales-tracker** workbook
+      (`Strength-Portal-Sales-Tracker.xlsx`, 3 sheets: Customers with Status/Model/
+      Billing dropdowns, Monthly income, How-to-use) to record every customer and
+      their WhatsApp/email/call contacts.
+    - **Transfers heading fix (`index.html`)** — the "in transit" panel headings were
+      hard-coded "your school"; now say **"(all schools)" / "sent by all schools"**
+      for Super Admin / HQ (the data was already all-schools; only the label was
+      misleading — ss5). Verified in a demo build with Playwright: logged in as Super
+      Admin, headings render correctly, **zero page errors**.
+    - Diagnosed all 6 transfer screenshots (see §9a); the deeper transfer-workflow
+      changes (DQ third-check enforcement, request→queue wiring, bulk actions) are
+      staged as the next phase.
 
 ### Key code anchors in `index.html` (for whoever has the file)
 - `const PV = "6.0.0"` — version.
@@ -284,6 +361,12 @@ in the repo/zip for depth.
 - `asOfState()` / `withAsOf()` (~line 686) — the historical-snapshot engine.
 - `EXTRA_ACT.guide` (~line 4461) — User Guide loader (PDF-verify guard).
 - `PX_NEW` (~line 7483) — "What's new" items; `vNum` (~line 7534).
+- `admTabs()` (~line 1441) — the transfer subtab bar (entry/new/tests/tfr/moves).
+- `VIEWS.transfers` (~line 1443) — inter-APEI transfers; `shell` has the fixed
+  "(all schools)" headings; `regions.tIn`/`tOut` filter by `all = isSA()||role()==="hq"`.
+- `acceptTfr` (~line 9019) — acceptance logic; the `role()==="clerk" && apprOn("tfr")`
+  branch is the DQ gate (SA/HQ bypass today). `apprOn` (~line 3400).
+- Seniority ranking for `tfrapps` (~line 1846) — grouped by `choice1 + "|" + class`.
 
 ---
 
@@ -311,6 +394,12 @@ Each release has `Strength-Portal-Setup.exe`, `Strength-Portal-portable.exe`,
 - **Update banner / OTA (optional)** — host a `licenses.json` with `latest`/`url`;
   optionally set up Tauri updater keys and a Capgo account.
 - **iOS (optional)** — needs a paid Apple Developer account.
+- **Transfer-workflow next phase** — implement the DQ "third check" enforcement (DQ
+  can approve/nudge but **not** directly admit; SA may still directly admit), wire
+  the transfer-request Status → receiving-school acceptance queue, and add bulk
+  select/actions for SA (and some DQ). See §9a. Touches live counts → review
+  carefully; confirm with the owner whether DQ should lose direct-admit before
+  shipping, since it changes their current operating procedure.
 - **Delete superseded releases** — on your own computer (GitHub CLI signed in):
   `for t in own-build-30 demo-build-31 full-build-32; do gh release delete "$t" --repo engrhilmi/apei-strength --cleanup-tag --yes; done`
 
