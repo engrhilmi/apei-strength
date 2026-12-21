@@ -12,7 +12,7 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow: design approved, step 1 "Void→Reversed" shipped) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–2 shipped: Void→Reversed, DQ gate with suspended strength) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
 
 ---
 
@@ -371,8 +371,29 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
       unchanged, so nothing breaks. Clerks already saw "Undo"; that's kept. Verified in a
       demo build (Playwright, Super Admin): Log shows "Reversed only", no "Void/Voided"
       text remains, **zero page errors**.
-    - **Next:** step 2 (inter-APEI DQ gate + suspension), then 3 (parent-request intake
-      queue), 4 (bulk actions), 5 (glitch sweep).
+    - **Step 2 shipped — inter-APEI DQ gate with suspended strength (`index.html`):**
+      An inter-APEI transfer now changes **no official strength at either school until
+      the DQ Office approves**. New state machine: `sent` (no change; student flagged
+      `pendTfr`, both schools see a small "⏳ out/in pending DQ" note under the strength
+      KPI) → `school_accepted` (receiving clerk accepts & allots class/section; still no
+      change) → `approved` (DQ approves → −1 at sender + Transferred-out, +1 at receiver).
+      **DQ cannot admit** (Approve/Reject on the Approvals page only); **Super Admin**
+      bypasses (admits directly). Regret/cancel leaves **zero** net change. Both strength
+      modes handled (counter = deferred `inc`; data-bank = student stays On-roll until
+      approval). A guard blocks a second out/withdrawal/class-change on a student who
+      already has a transfer awaiting DQ. Legacy in-flight transfers (`outTx` stored as a
+      string) keep their old behaviour.
+      - **Code:** `buildTxOps` (~1397, suspends the out), `tfrAcceptOps` (~3448, applies
+        both −1 and +1 at approval), `acceptTfr` modal+form (SA bypass / school→DQ / hq
+        blocked), `tIn`/`tOut` regions + `tfrTable` (new labels, Accept &amp; allot),
+        `apprDecide` tfr branch (clears `pendTfr` on reject), `kpiHtml` (pending note),
+        transfer load filters (3 places) now include `sent`/`school_accepted`.
+      - **Verified** with a writable localStorage build + injected test hook (Playwright):
+        send 0/0, school-accept 0/0, **DQ approve −1/+1**, **DQ regret 0/0**, `pendTfr`
+        set→cleared, dashboard pending note and transfers tab render, **zero page errors**.
+        (The view-only demo cannot exercise writes, so a writable test build was used.)
+    - **Next:** step 3 (parent-request "Approved" → intake queue), 4 (bulk actions),
+      5 (glitch sweep).
 
 ### Key code anchors in `index.html` (for whoever has the file)
 - `const PV = "6.0.0"` — version.
