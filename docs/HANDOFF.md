@@ -12,7 +12,7 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–4 shipped: Void→Reversed, DQ gate with suspended strength, parent-request "Approved" → one-click Admit, bulk select + actions on the transfer tabs; step 5 glitch-sweep review delivered — `docs/TRANSFER-GLITCH-SWEEP.md`, awaiting owner's pick) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–4 shipped: Void→Reversed, DQ gate with suspended strength, parent-request "Approved" → one-click Admit, bulk select + actions on the transfer tabs; step 5 glitch-sweep review + fixes #1 (duplicate-student on transfer-accept) and #4 (over-capacity notice) shipped — `docs/TRANSFER-GLITCH-SWEEP.md`; sweep items #2/#3 are process decisions still open for the owner) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
 
 ---
 
@@ -421,7 +421,25 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
      notice on accept/admit; #5 legacy string `outTx` (dead for new installs); #6
      "Admit ticked" visible to SA with nothing Approved; #7 Transferred requests
      leave the default list. **Recommended:** fix #1 and #4 (safe, self-contained);
-     #2/#3 need the owner's choice. **Awaiting the owner's pick before changing.**
+     #2/#3 need the owner's choice.
+   - **Transfer workflow — glitch-sweep fixes #1 and #4 (owner approved).**
+     - **#1 (duplicate student on transfer-accept):** `tfrAcceptOps` now looks up
+       `findStuByAdm(t.to, admNo)`; if a record with that Adm No already exists at the
+       receiving school it **updates** that record to On-roll (class/section/`prevSchool`)
+       instead of inserting a second one. New-child case unchanged. Fixes the data-bank
+       over-count. (The parent-request Admit path was already safe via `buildTxOps`.)
+     - **#4 (over-capacity notice):** new `overCap(code,cl,sec)` helper (~8724); a
+       "⚠ Section now over capacity." note added to the Super Admin direct-accept toast,
+       the parent-request single-Admit toast, and the bulk-Admit toast (which lists each
+       over-capacity section).
+      - **Verified** (writable test build + Playwright): a pre-existing record at the
+        receiving school was **reused** (one record, On-roll) with strength +1 and **no
+        duplicate**; `overCap()` returns true when cap < strength and false otherwise;
+        **zero page errors**.
+     - **Still open:** sweep items **#2** (parent-request Admit from a *portal* current
+       school adds +1 with no −1 at source) and **#3** (DQ "Return for correction" on a
+       transfer bounces it back to "waiting for acceptance") are process decisions —
+       waiting on the owner's choice of option.
    - **Transfer workflow — step 4 (bulk select + actions).**
      - **Parent-requests tab (`tfrapps`):** tick column + bulk bar. **✓ Approve ticked**
        (Pending→Approved), **✕ Regret ticked** (→Regret), **✅ Admit ticked** (bulk
