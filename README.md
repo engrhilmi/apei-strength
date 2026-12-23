@@ -102,6 +102,23 @@ node build/make-full.js  --owner="Your Company"        # paid copy
 
 ---
 
+## Transfer workflow update (v6.1.0 — deployment package)
+
+Internal parent transfer requests now require the sending school to verify the
+existing on-roll student, the receiving school to allot a section and new Adm No,
+and a DQ approval before both strength changes are committed together. Requests
+from outside the portal retain direct admission. DQ Return sends the transfer
+back to the receiving school for correction. Old releases listed above do not
+contain this change.
+
+Local regression checks (no live database): `node test/linked-transfer.test.cjs`.
+The local emulator passed 39 checks; Node passed 13 and the isolated Chromium
+role workflow passed. A completed linked transfer is final; use a new transfer
+for subsequent movement. **Build all Strength Portal editions (Windows + Android)**
+automatically reruns the checks and produces six artifact groups on a main push.
+Native build execution and production deployment are not part of this package.
+See `docs/HANDOFF.md` for verification limits and the release checklist.
+
 ## 🧹 Housekeeping
 
 Current builds are **demo-build-34**, **full-build-35** and **own-build-33** (lean

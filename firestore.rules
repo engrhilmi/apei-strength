@@ -94,8 +94,70 @@ service cloud.firestore {
 
     match /daily/{doc}        { allow read: if signedIn(); allow write: if isStaff(); }
     match /transactions/{doc} { allow read: if signedIn(); allow write: if isStaff(); }
-    match /transfers/{doc}    { allow read: if signedIn(); allow write: if isStaff(); }
-    match /tfrapps/{doc}      { allow read: if signedIn(); allow write: if isStaff(); }
+    // Internal parent applications use a linked operational transfer. These
+    // restrictions also reject an older client trying to admit a portal-school
+    // application directly. External applications and ordinary transfers retain
+    // their existing permissions.
+    function portalSource(d) {
+      return d.get('curSchool', '') != '' && d.get('curSchool', '') != '__other'
+        && exists(/databases/$(database)/documents/schools/$(d.curSchool));
+    }
+    function sourceClerk(d) {
+      return isSA() || (active() && role() == 'clerk' && myschool() == d.from);
+    }
+    function receiverClerk(d) {
+      return isSA() || (active() && role() == 'clerk' && myschool() == d.to);
+    }
+    match /transfers/{doc} {
+      allow read: if signedIn();
+      allow create: if isStaff() && request.resource.data.get('tfrAppId', '') == ''
+        || (sourceClerk(request.resource.data) && request.resource.data.status == 'sent'
+          && request.resource.data.get('tfrAppId', '') != ''
+          && getAfter(/databases/$(database)/documents/tfrapps/$(request.resource.data.tfrAppId)).data.linkedTfrId == doc);
+      allow update: if isStaff() && resource.data.get('tfrAppId', '') == '' && request.resource.data.get('tfrAppId', '') == ''
+        || (resource.data.get('tfrAppId', '') != ''
+          && request.resource.data.tfrAppId == resource.data.tfrAppId
+          && request.resource.data.from == resource.data.from && request.resource.data.to == resource.data.to
+          && resource.data.status in ['sent','school_accepted','rejected']
+          && ((resource.data.status == 'sent' && receiverClerk(resource.data) && request.resource.data.status in ['school_accepted','rejected'])
+           || (resource.data.status == 'school_accepted' && broadWriter() && request.resource.data.status in ['sent','approved','rejected'])
+           || (resource.data.status in ['sent','rejected'] && sourceClerk(resource.data) && request.resource.data.status == 'cancelled')));
+      allow delete: if isStaff() && resource.data.get('tfrAppId', '') == '';
+    }
+    match /tfrapps/{doc} {
+      allow read: if signedIn();
+      allow create: if isStaff() && request.resource.data.get('linkedTfrId', '') == ''
+        && (!portalSource(request.resource.data) || request.resource.data.status != 'Transferred');
+      allow update: if isStaff() && (
+        // A regular application may be edited, provided it is not mislabelled
+        // as a completed internal transfer.
+        (resource.data.get('linkedTfrId', '') == '' && request.resource.data.get('linkedTfrId', '') == ''
+          && (!(portalSource(resource.data) || portalSource(request.resource.data)) || request.resource.data.status != 'Transferred'))
+        // Start link: source confirms, and creates its operational record in the same commit.
+        || (resource.data.get('linkedTfrId', '') == '' && resource.data.status == 'Approved'
+          && request.resource.data.status == 'Approved' && request.resource.data.get('linkedTfrId', '') != ''
+          && (isSA() || (role() == 'clerk' && myschool() == resource.data.curSchool))
+          && getAfter(/databases/$(database)/documents/transfers/$(request.resource.data.linkedTfrId)).data.tfrAppId == doc)
+        // Linked requests cannot be deleted, re-assigned or marked complete by a clerk.
+        || (resource.data.get('linkedTfrId', '') != '' && request.resource.data.get('linkedTfrId', '') == resource.data.linkedTfrId
+          && resource.data.status == 'Approved' && request.resource.data.status == 'Transferred' && broadWriter()
+          && getAfter(/databases/$(database)/documents/transfers/$(resource.data.linkedTfrId)).data.status == 'approved')
+        || (resource.data.get('linkedTfrId', '') != '' && request.resource.data.get('linkedTfrId', '') == ''
+          && resource.data.status == 'Approved' && request.resource.data.status == 'Approved'
+          && (isSA() || (role() == 'clerk' && myschool() == resource.data.curSchool))
+          && getAfter(/databases/$(database)/documents/transfers/$(resource.data.linkedTfrId)).data.status == 'cancelled')
+        || (resource.data.get('linkedTfrId', '') != '' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['remarks','dqRemarks','updatedAt','updatedBy']))
+      );
+      allow delete: if isStaff() && resource.data.get('linkedTfrId', '') == '';
+    }
+    // The existing Approvals screen reads pending items for DQ/SA and queries
+    // by school for clerks. Only the receiver creates linked transfer approvals.
+    match /approvals/{doc} {
+      allow read: if broadWriter() || (active() && resource.data.school == myschool());
+      allow create: if request.resource.data.type == 'tfr' && request.resource.data.status == 'pending'
+        && (isSA() || (role() == 'clerk' && active() && request.resource.data.school == myschool()));
+      allow update: if broadWriter() && resource.data.type == 'tfr' && request.resource.data.type == 'tfr';
+    }
     match /waiting/{doc}      { allow read: if signedIn(); allow write: if isStaff(); }
     match /snapshots/{doc}    { allow read: if signedIn(); allow write: if isStaff(); }
     match /bankStr/{doc}      { allow read: if signedIn(); allow write: if isStaff(); }

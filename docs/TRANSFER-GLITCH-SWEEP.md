@@ -46,7 +46,7 @@ goes through `buildTxOps`, which already reuses an existing Adm No.
 found, **update** that record (On roll, class, section, `prevSchool`) instead of
 inserting a new one — mirroring what the normal entry path does.
 
-## 🟡 2. Parent-request Admit from a **portal** current school adds +1 with no −1 at the source
+## ✅ 2. Parent-request Admit from a **portal** current school adds +1 with no −1 at the source
 **Where:** the parent **Transfer requests — seniority list** (`tfrapps`) Admit
 button / bulk Admit (steps 3–4).
 **What happens:** admitting a request records an **Inter-APEI Tfr In (+1)** at the
@@ -70,7 +70,7 @@ operational transfer. (The `tfrapps` request is an *application*; the operationa
   it goes through the same DQ-gated −1/+1 as the operational flow. Most correct,
   most work, and changes what “Admit” means.
 
-## 🟡 3. DQ **“Return for correction”** on a transfer resets it to “waiting for acceptance”
+## ✅ 3. DQ **“Return for correction”** on a transfer resets it to “waiting for acceptance”
 **Where:** `apprDecide`, `type==="tfr"`, `how==="returned"`.
 **What happens:** the transfer goes back to `status:"sent"`, so the receiving
 school has to **Accept & allot again** (a fresh approval is raised). The class /
@@ -95,7 +95,7 @@ suspension for **object** `outTx`.
 through the new DQ-approval path, so this is effectively dead for current
 installs. Flagged only for completeness.
 
-## ⚪ 6. “✅ Admit ticked” shows for Super Admin even when nothing is Approved
+## ✅ 6. “✅ Admit ticked” shows for Super Admin even when nothing is Approved
 **Where:** `tfrTableHtml` bulk bar (`canAdmitBulk`).
 **What happens:** the button appears for a Super Admin whenever any request row
 exists; clicking it with no **Approved** rows ticked just shows a toast. Harmless;
@@ -110,6 +110,9 @@ clarity.
 ---
 
 ### Status
-**#1 and #4 are fixed** (shipped — see the ✅ notes above). **#2** and **#3** are
-process decisions still open: tell me which option you want and I’ll implement it.
-**#5–#7** left as-is.
+**#1 and #4 are fixed in the prior version.** On 2026-12-23, the owner selected
+option **2 / (c)** for #2 (integrated verified transfer) and chose existing
+option **(i)** for #3 (return to receiver for new allotment). These are reflected
+in the v6.1.0 final deployment package. #6 is fixed: bulk Admit only appears for eligible
+Approved external requests. #5 and #7 remain unchanged. No live deployment. Completed transfers are final; start a new transfer for any later movement.
+See the new v6.1.0 section in HANDOFF.md for validation limits.

@@ -12,7 +12,103 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-21 (selling playbook + marketing + transfer workflow steps 1–4 shipped: Void→Reversed, DQ gate with suspended strength, parent-request "Approved" → one-click Admit, bulk select + actions on the transfer tabs; step 5 glitch-sweep review + fixes #1 (duplicate-student on transfer-accept) and #4 (over-capacity notice) shipped — `docs/TRANSFER-GLITCH-SWEEP.md`; sweep items #2/#3 are process decisions still open for the owner) · App version: **v6.0.0** · Latest builds: own-build-33, demo-build-34, full-build-35_
+_Last updated: 2026-12-23 — v6.1.0 final deployment package (local; live deployment not authorized); owner approved integrated internal parent requests (sweep #2 option c) and receiver re-allotment on DQ return (#3 option i). Sweep #6 visibility also fixed. Latest published builds remain own-33/demo-34/full-35; no release or live Firebase changes were made._
+
+## Continuation checkpoint — v6.1.0 (read this first)
+
+The uploaded 21 December Git bundle listed main at `c91a2e1be7f6efaee403cec11196dcf8a740c03d`.
+A normal clone failed because historical commit `1716e2a3e00bf58c6bb954b4fcd765e980cf72e2`
+references missing parent `2f9415b248be83b4732f83ad42ea4785a1e73cc8`. The complete
+current tree was recovered directly from the pack and checked out. The original
+bundle is unchanged; a portable replacement bundle uses a reconstructed base
+snapshot and a continuation commit (not the original incomplete Git history).
+The accompanying patch is suitable for applying to the original intact repo at
+`c91a2e1`. Do not treat the reconstructed Git history as the historical GitHub
+history or force-push it.
+
+**Owner decision, 23 Dec:** parent requests from a current school already in
+this portal must be linked to a real sending-school student and to the existing
+operational transfer. Source and receiver strength remain unchanged until DQ
+approval. Requests from an explicitly external school (`__other`) still admit
+normally. If DQ returns a transfer, the receiving school re-allots and submits
+again. Ordinary operational transfers retain the previous SA direct-admit
+exception; linked parent requests always use Approvals (SA may exercise its
+existing approval role there).
+
+### Operator sequence
+1. DQ / an authorized user marks the parent request Approved. The source school
+   clerk (or SA) now sees **Verify & send transfer**. Receiver sees a message
+   waiting for source verification, not a direct Admit button.
+2. Source clicks Verify. The portal loads that school's register from the server,
+   matches present Adm No, name, father (if supplied), and status On roll. The
+   source clerk confirms the child and destination shown. Missing/ambiguous match,
+   existing transfer, invalid class or zero source strength blocks the operation.
+3. The application keeps its Approved status, gains `linkedTfrId`, and the source
+   student's `pendTfr` is set; the operational transfer is `sent`, with
+   `tfrAppId` pointing to the parent application. No −1/+1 yet.
+4. Receiver chooses Accept & allot, enters section and receiving Adm No, then
+   sends to DQ. Conflicting/on-roll destination numbers are rejected. Transfer
+   gains `approvalId` and status `school_accepted`; still no change in strength.
+5. DQ approves. In one guarded Firestore transaction the source is marked
+   Transferred out, destination becomes On roll (matching inactive record reused
+   only where identity agrees), the two movement entries are created (−1/+1),
+   transfer becomes approved and the application becomes Transferred. The
+   admission number is checked against the destination index in the transaction.
+6. DQ Return changes the transfer back to sent and clears `approvalId`; source
+   flag and application link remain. Receiver sees DQ's correction remark and
+   submits a fresh approval. A stale approval cannot complete the transfer.
+7. Receiver/DQ rejection leaves the source child on roll. Source uses Restore
+   student to cancel and clear the pending flag/link; request returns to the
+   Approved queue for retry or Regret. Cancellation before allotment likewise
+   leaves both school figures unchanged. A linked movement cannot be reversed
+   one half at a time. Owner explicitly rejected reversal: a completed transfer is final; any later movement requires a new transfer from the current school.
+8. Approved external requests still use one-click/bulk admission. Unknown
+   source school must be corrected first. Linked/completed requests cannot be
+   changed or removed via the main request controls. Bulk Admit only appears
+   when an eligible Approved external request is shown (max 50 per guarded save).
+
+### Implementation and verification
+- `index.html`: helper predicates `tfrInternal`, `tfrExternal`, `tfrMutable`,
+  `tfrCanStart`, `tfrCanAdmit`; `startParentTransferOps`, `tfrLinkGuard`,
+  `tfrRequestGuard`, `clearParentLink`; `ACT.tfrStart` / `FORMS.tfrStart`; changed
+  `buildTxOps`, `tfrAcceptOps`, `apprApply` / `apprDecide`, acceptance/reject/cancel
+  paths, request edit control and table. `guardOps` and `checkOpsGuard` let
+  Fire.apply use `runTransaction` when guarded, with current-state checks and
+  atomic writes; Local applies checks before writes. `PV` now 6.1.0.
+- `firestore.rules`: proposed restrictions for linked source/receiver/DQ state
+  transitions and direct internal-admission prevention, plus scoped transfer
+  approval read/create/update support. Other legacy app collections remain
+  outside the limited rule changes; audit them separately before production.
+- `test/linked-transfer.test.cjs`: **13/13 passed** in Node on extracted real
+  application functions with an isolated synthetic in-memory data store. Tests
+  cover sheet and bank modes, duplicate/mismatched student, stale start, DQ
+  return/re-allotment and stale decision, cancellation and DQ rejection, duplicate
+  admission, concurrent destination number guard, old duplicate fix/capacity.
+- `test/rules/rules.test.mjs`: **39/39 passed** against the local Firebase
+  Firestore emulator on synthetic data. Tests include a guarded DQ transaction
+  with two movement records, source/destination student records and indexes,
+  and 500 + 400 changing to 499 + 401 only on approval; rejected replay and
+  completed-transfer reopening. No production project accessed.
+- `test/linked-transfer-browser.cjs`: browser-based source/receiver/DQ workflow
+  test on a writable-in-memory, synthetic demo-only copy with external network
+  requests blocked; source verification, allotment, DQ return, receiver
+  re-allotment, DQ completion and mobile viewport. The distributed demo remains
+  read-only. DQ's Open transfer approval button points to Student records.
+- Own, neutral demo (30-day trial) and neutral paid (buyer connects own Firebase)
+  web builds generated. `.github/workflows/final-package.yml` automatically
+  calls the existing Windows/Tauri and Android/Capacitor build workflows for
+  all three editions on a main push; downloads appear as six artifact groups.
+  It neither publishes a release nor deploys Firebase. Manual Build EXE + APK
+  remains available for optional custom licensing and release publication.
+- Native binaries have not been compiled here: owner declined remote GitHub use
+  and chose final deployable source plus automatic workflow. A real cloud
+  staging project was not provided: emulator and browser tests are local.
+  The current production rules are not available; full repository rules and
+  targeted diff are supplied. Only replace production rules if the baseline
+  matches; otherwise merge the transfer-specific changes and preserve the
+  unrelated production permissions. Existing legacy coverage needs comparison,
+  not a broad grant. No production deployment or records changed.
+
 
 ---
 
@@ -210,7 +306,7 @@ it in-app (connect-your-cloud). Deploy `firestore.rules` to that project.
 ## 8. Versioning
 
 - Constant **`PV`** in `index.html` drives the "What's new" feature + job cards.
-  Currently **`"6.0.0"`**. Shown to users at the bottom of the ☰ menu
+  Currently **`"6.1.0"`** in the local candidate (published builds were v6.0.0). Shown to users at the bottom of the ☰ menu
   ("📘 Strength Portal · Version 6.0.0").
 - Build number (CI `run_number`, e.g. 33/34/35) is separate; it appears in release
   tags/filenames and is what the update banner compares.
@@ -269,7 +365,7 @@ There are **two independent "transfer" features**; do not confuse them:
      `(ST().apprOff||[]).indexOf("tfr") < 0` → **ON by default** (toggle lives in the
      `apprOff` list in Setup/settings).
 
-### Owner's requested transfer-workflow changes (NEXT PHASE — not yet done)
+### Historical transfer-workflow design notes (superseded by the continuation checkpoint at top)
 From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
 - **Mandatory DQ "third check" for inter-APEI transfers:** sender → **DQ Office
   approves** → receiving school's "waiting for approval" tab → receiving clerk
@@ -436,7 +532,7 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
         receiving school was **reused** (one record, On-roll) with strength +1 and **no
         duplicate**; `overCap()` returns true when cap < strength and false otherwise;
         **zero page errors**.
-     - **Still open:** sweep items **#2** (parent-request Admit from a *portal* current
+     - **At the prior 21 Dec checkpoint:** sweep items **#2** (parent-request Admit from a *portal* current
        school adds +1 with no −1 at source) and **#3** (DQ "Return for correction" on a
        transfer bounces it back to "waiting for acceptance") are process decisions —
        waiting on the owner's choice of option.
@@ -509,11 +605,13 @@ From the 6 screenshots + notes (ss2, ss4, ss6 + "third check"):
 - `full-build-35` → https://github.com/engrhilmi/apei-strength/releases/tag/full-build-35
 
 Each release has `Strength-Portal-Setup.exe`, `Strength-Portal-portable.exe`,
-`Strength-Portal.apk`. **No known open bugs.**
+`Strength-Portal.apk`. **Published binaries are older than this local candidate.**
 
 ---
 
 ## 12. Pending / owner-side tasks
+
+- **v6.1.0 candidate release gates:** run workflow and emulator tests in CI, browser-test on staging Firebase, check security rules and publish only after acceptance. See the continuation checkpoint at the top.
 
 - **Windows code-signing** — get a certificate (EV removes the SmartScreen warning
   instantly; Azure Trusted Signing is cheapest) and ask the assistant to wire CI
@@ -525,12 +623,7 @@ Each release has `Strength-Portal-Setup.exe`, `Strength-Portal-portable.exe`,
 - **Update banner / OTA (optional)** — host a `licenses.json` with `latest`/`url`;
   optionally set up Tauri updater keys and a Capgo account.
 - **iOS (optional)** — needs a paid Apple Developer account.
-- **Transfer-workflow next phase** — implement the DQ "third check" enforcement (DQ
-  can approve/nudge but **not** directly admit; SA may still directly admit), wire
-  the transfer-request Status → receiving-school acceptance queue, and add bulk
-  select/actions for SA (and some DQ). See §9a. Touches live counts → review
-  carefully; confirm with the owner whether DQ should lose direct-admit before
-  shipping, since it changes their current operating procedure.
+- **Transfer workflow:** owner chose integrated parent-request transfer and confirmed DQ return-for-re-allotment; implemented locally in v6.1.0. Completed linked transfers are final; future movement must be a new transfer, as requested by the owner.
 - **Delete superseded releases** — on your own computer (GitHub CLI signed in):
   `for t in own-build-30 demo-build-31 full-build-32; do gh release delete "$t" --repo engrhilmi/apei-strength --cleanup-tag --yes; done`
 
