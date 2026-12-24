@@ -12,7 +12,23 @@
 > Treat nothing here as license for destructive or outward-facing actions without
 > the owner's confirmation.
 
-_Last updated: 2026-12-23 — v6.1.0 final deployment package (local; live deployment not authorized); owner approved integrated internal parent requests (sweep #2 option c) and receiver re-allotment on DQ return (#3 option i). Sweep #6 visibility also fixed. Latest published builds remain own-33/demo-34/full-35; no release or live Firebase changes were made._
+_Last updated: 2026-12-23 — v6.2.0 teacher-demonstration feedback update; v6.1.0 final deployment package (local; live deployment not authorized); owner approved integrated internal parent requests (sweep #2 option c) and receiver re-allotment on DQ return (#3 option i). Sweep #6 visibility also fixed. Owner’s submitted production rules were merged and the emulator passed 84 checks. Latest published builds remain own-33/demo-34/full-35; no release or live Firebase changes were made._
+
+## Production rules checkpoint — 23 December 2026
+After receiving the owner’s actual 49 KB live rules (v5.4), the smaller repository
+rules were superseded. The full merged production rules preserve existing Staff,
+HR, fees, guest and access controls. Only linked parent transfers, related approvals
+and linked movement records, plus the overlapping normal Super Admin write grant
+for transfers/tfrapps, were changed. The time-limited full-data backup/restore
+window remains an intentional administrative exception.
+The updated production rules and real-shape tests passed 84/84 isolated emulator
+checks; the earlier 39-check repository suite is historical only. No live access
+or publish occurred. The automatic build workflow runs the new rules suite.
+Use the updated deployment ZIP, not the first ZIP, to keep the repository and
+console rules aligned. No additional application-code change was made in this
+follow-up. The final source backup uses the merged rules.
+An unusually large bulk linked cancellation may exceed Firestore's document-read
+limit; use smaller selections in that case.
 
 ## Continuation checkpoint — v6.1.0 (read this first)
 
@@ -103,11 +119,10 @@ existing approval role there).
 - Native binaries have not been compiled here: owner declined remote GitHub use
   and chose final deployable source plus automatic workflow. A real cloud
   staging project was not provided: emulator and browser tests are local.
-  The current production rules are not available; full repository rules and
-  targeted diff are supplied. Only replace production rules if the baseline
-  matches; otherwise merge the transfer-specific changes and preserve the
-  unrelated production permissions. Existing legacy coverage needs comparison,
-  not a broad grant. No production deployment or records changed.
+  The owner subsequently supplied the current production rules; the new merged rules and a
+  targeted diff are supplied in the superseding package. The current production
+  console rules must still match the supplied baseline before publishing.
+  No production deployment or records changed.
 
 
 ---
@@ -661,3 +676,88 @@ chronological story (§10), current builds (§11), pending tasks (§12), and any
 that changed — keeping every section self-contained so a fresh LLM can continue
 from this file alone. The owner is given the updated `HANDOFF.md` (and, on request,
 a refreshed project ZIP) after each response.
+
+## Continuation checkpoint — v6.2.0 (23 December 2026)
+
+Owner demonstrated the deployed portal to teachers and requested targeted additions:
+(1) section heads see their section teachers and who personally marked/not marked;
+teachers see their own marking status; (2) preview and monthly attendance report
+print/download without separate approval, with accountable output log; (3) all
+live-strength dashboard figures consistently apply to the selected historical
+day, including deficiency, daily movement and transfers; (4) flags separately
+raised and resolved by DQ, Super Admin or concerned clerk; (5) Super Admin can
+view all user conversations; (6) dropdown recipients, forwarding, CC, photo
+attachment and camera capture. Completed transfer remains final; correcting a
+completed move requires a new transfer. The owner declined access to the
+GitHub repo for remote builds; supply files and an automatic artifact workflow.
+
+Implementation is in the v6.2 block near the bottom of index.html and merged
+Firestore rules. Existing attendance and linked-transfer data models remain.
+New collections: mailDirectory (name/role/school/wing/class/section only, with
+active state); msgPhotos (compressed, bounded JPEG data, parent-thread
+permissions); attPrints (actor, scope, report period, requested output, server
+timestamp). Normal backup includes directory and audit; tick photos/documents
+to include message photos. The existing full restore window remains the
+deliberate exceptional administrative write path. Super Admin oversight is
+explicitly disclosed to senders and recipients. Flag resolution is a recorded
+system post and keeps the thread. Message photos are copied into a newly
+forwarded thread, not a reference to an unrelated thread. Direct/reply updates
+use transactional append on Firebase. Up to three photos per post. Camera
+availability depends on OS/browser; file picker remains available.
+
+Historical data: the older data model did not retain every mutable value every
+day. Reconstruct dated ledger figures and transfer counts from available
+timestamps, use exact or explicitly dated snapshots for mutable values, and
+mark absent/ambiguous figures rather than inventing them. Historical strength
+is based on the archived session and effective ledger available now, and cannot
+recover changes erased before snapshots were introduced. New snapshot fields
+are collected automatically while Super Admin is online; these are recorded
+snapshots, not a guaranteed midnight closing job. No current figures are
+substituted into the historical dashboard. Date-filtered attendance outputs
+are audited as requests (browser cannot detect physical printing); explicit
+account permissions remain. Old report approval outside attendance remains.
+
+Validation: isolated synthetic local browser suites tested the linked transfer
+return/re-allotment/approval, section-head oversight, register preview/print/log,
+direct message/CC/photo, forwarding, flag resolution, SA oversight, historical
+dashboard and mobile camera input. Firestore production-merged rules passed
+127 checks, including 43 new checks. No live database, GitHub Pages, repository
+or production account was accessed or modified. Native installers require the
+included GitHub Actions workflow to run on the owner's repo; the own/demo/paid
+web artifacts are included. This handoff is a living technical project backup,
+not a verbatim export of every historic chat message.
+
+---
+
+# Continuation — 24 December 2026, v6.3.0
+
+## Latest exact user request
+
+> I want backup of complete chat with everyout, (one which can be used in any other LLM to continue). Remember.
+> If a student is transferred from one section or class or school to another, his, attendance history should go along with maybe some other background fill of cells (just to identify), but attendance should be with it.
+> Name of teacher should be visible to section head and principals.
+> SOme section heads are shown other sections also. Whyyy....?
+> Either recheck whole rules or what is the issue, make some provision to edit . each section head should see only her own class.
+> Let me give you a sample fee bill and make arrangement for auto generated fee bill to parents number and email.
+> What else can be done??
+
+## Implementation decisions / constraints
+
+- Owner operates a live Firebase/GitHub Pages installation. No permission to modify their GitHub account or live Firebase project; deliver versioned artifacts with automatic build workflow instead. Keep existing completed transfers final: further movements are new requests, no reversal. DQ returns transfer to receiving school for re-allotment.
+- Prior code represented principals and section heads with the same role, inferred heads only by appointment and used wing-level display filtering; rules authorised whole-school students, attendance and logs. v6.3 uses explicit `headMode`, `headSchool`, `headSections` entries `class|section`; exact legacy tcl/tsec supported. Missing or ambiguous section assignments fail closed for identified heads. Genuine principals retain school-wide oversight. Existing user records with neither an appointment/wing signal nor explicit headMode cannot be distinguished from principals; Super Admin must confirm and edit ambiguous accounts. Scope changes are audited. No school-wide student index for heads. Profile refresh watches scope changes.
+- Scoped heads land on Attendance (Today, Monthly register, Mark/amend, Log, Output history) and Messages. All explicit portal message recipients and the Super Admin's global oversight remain supported. Head endorsement is by explicit CC, not legacy whole-school access. Account directory names are available for messages intentionally.
+- Source attendance stores original roster `r`, optional `rn` name snapshots and source dates/classes. Re-marking a roster-less legacy register is blocked rather than marking today's roll as historically present. Normal new attendance commits its `att` source plus monthly `attHistory` projection in the same batch; Firestore validates source, status, class and immutable history key. Current school/section authorised staff can read a transferred pupil's history using the stable student ID. Register, print and Excel distinguish prior class/school attendance; duplicate same-day records counted once (current class preferred; all provenance shown in tooltip). Unknown old history is not invented.
+- Super Admin can scan/backfill existing attendance one time, idempotently. Only verified per-child evidence (recorded roster, explicit absence, leave or disposal). For annual cross-school promotion copies that intentionally generated a new student ID, backfill copies history where a unique receiving record and placed promotion record corroborate the old ID. Unmatched or ambiguous links remain untouched; run backfill after such legacy-ID promotions. Do not silently infer identity from name alone. A later change to an already copied legacy source does not automatically rewrite an already existing alias snapshot.
+- Complete database backup includes attHistory. This software/conversation archive does **not** contain a new live database export. The owner must retain their private live database backup separately. Historical output files and original supplied rules/bundle are preserved in the cumulative archive.
+- Fee bill sample not supplied yet; existing bill generator retained. Secure dispatch design stored in docs/FEE-BILL-FOLLOWUP.md; do not claim auto delivery is implemented or sent until exact template, mobile channel and server-side sender are ready.
+- Native Windows / Android packages are generated by the existing GitHub Actions artifact workflow on owner upload. Web demo and paid builds included; actual native installers not built in this isolated environment.
+
+## Verification
+
+At the point of packaging, prior linked-transfer unit suite 13/13 passed; Firestore emulator tests 156/156 passed including exact-scope reads/queries, denial across class, missing scope, scope editing, transfer history access, invalid history project, output audit, and a 45-student atomic mark/amend batch. v6.3 browser 8/8 passed (including idempotent backfill); previous v6.2 roles/messages/dashboards/print/mobile regression suite passed. Rules, data and browser tests synthetic only; no production database changes. Follow final verification logs for any later reruns.
+
+# Continuation — 24 December 2026, v6.4.0
+User approved implementation of recommendations 1,2,3,4,5,6,8: parental absence alerts, daily missing-mark report, fee billing/reminders, individual pupil timeline, parent portal, scheduled backups, automated monthly performance report. Then requested click any user's name (particularly teachers in the screenshot of daily attendance) to open a message to that person for correcting attendance. Implemented as exact UID quick compose, contextual draft and Messages contact search; no implicit send. Retain server authorization and previous exact scope. Full requirements, setup, verification, limitations and safety decisions: docs/OPERATIONS-V64.md. Preserve separate parent signup, explicit verified guardian links and per-channel consent; no arbitrary client access to parent/fee data or server-owned operational records. Keep live service activation off and prevent duplicate issue/send. User did NOT authorize direct GitHub Actions or live Firebase actions; provide files and automatic workflow. Fee-bill sample has not been supplied; existing three-copy layout kept, new parent PDF based on frozen approved existing bill with generic layout. All real sender credentials, Firebase billing, storage access, native builds and rollout remain owner-controlled.
+
+## 24 December 2026 — v6.4.1 user follow-up
+User requests customizable additional fee rows for student(s), class, section, school or all; asks what to do with the CMS ID, wants each school's name on top, and an optional improved format. Keep cumulative portable backup, all outputs and handoff for any LLM. User declined direct GitHub execution earlier; do not touch production. Implemented exact scope picker, reason/estimated impact, per-school bank reference settings with confirmation, frozen IDs, classic 3-copy and modern parent A4, new server-side reconciliation confirmation by DQ/SA before parent bill/reminder dispatch. Existing rates are unchanged. Demo preview uses fictional sample and no private bank ID. See docs/FEE-BILL-V641.md for mechanics and required real bank confirmation; no invented IDs and no real bank/API registration. Existing native build workflow bumped to v6.4.1; no native binaries generated here. Current release includes prior cumulative archive intact.

@@ -112,7 +112,7 @@ back to the receiving school for correction. Old releases listed above do not
 contain this change.
 
 Local regression checks (no live database): `node test/linked-transfer.test.cjs`.
-The local emulator passed 39 checks; Node passed 13 and the isolated Chromium
+The merged production rules passed 84 local emulator checks; Node passed 13 and the isolated Chromium
 role workflow passed. A completed linked transfer is final; use a new transfer
 for subsequent movement. **Build all Strength Portal editions (Windows + Android)**
 automatically reruns the checks and produces six artifact groups on a main push.
@@ -131,3 +131,25 @@ for t in own-build-30 demo-build-31 full-build-32; do gh release delete "$t" --r
 ```
 
 Or delete them by hand on the **Releases** page.
+
+## Demonstration feedback update (v6.2.0)
+
+- Attendance: school/section-head teacher marking oversight distinguishes personal markings, alternate markers and missing markings; teachers see their own date status. Monthly register/sheet outputs preview before printing or exporting. The attendance-only approval exemption records authorised output requests in **Attendance → Output history** and **Log → Prints & downloads**; ordinary report approval and explicit print/download permissions remain.
+- Past-date dashboard: movement is the selected calendar day, not the current period. Strength, authorised/deficit, transfers, attendance and confirmations use date-bounded records. Snapshot-only values use a labelled recorded snapshot. Missing historical values are marked unavailable rather than populated with today's values. More aggregates are captured automatically while Super Admin is online.
+- Direct messaging: dropdown recipient, multi-select CC, replies, forwarding, camera and photo attachment; flag queue routed to concerned clerk, DQ and Super Admin. Super Admin can view all stored conversations. Recipients see the oversight notice. Existing broadcasts and optional section-head endorsement remain.
+- The merged Firestore rules add minimal recipient directory, protected per-thread photos and attendance output logs. After deploying the files/rules, Super Admin's ordinary sign-in automatically populates the recipient directory. Normal application usage is enough; no separate migration or manual collection setup is needed.
+- The automatic build workflow verifies the 13 linked-transfer unit checks, 127 Firebase emulator rule checks and both synthetic Chromium suites, then builds Windows/Android own, demo and paid variants. No production deploy or remote build is performed by this package itself.
+
+## v6.3.0 — student attendance continuity and section-head permissions (24 Dec 2026)
+
+- Section heads now have explicit school/class/section scope, not a wing-based fallback. Super Admin → Setup → Users & permissions → Edit class scope. Confirm each account's type and assigned sections; unassigned heads deliberately see no class records. Actual principals retain whole-school access.
+- Head attendance workspace shows assigned teachers, who marked, own monthly registers, marking/amendment, attendance log and output history. Messaging remains available, including direct CC to the concerned section head.
+- Attendance follows the permanent student document ID. Past class/school cells are purple and identify provenance; same-date duplicates count once. Source registers preserve their original pupil roster and (new records) name snapshots.
+- Super Admin → Students → Attendance → Scan and backfill existing attendance. Run once after the upgrade; safely rerun where older registers or verified legacy promotion links need processing. A register without its original roster cannot establish every pupil's historical presence. No fabricated data.
+- New collection: `attHistory/{studentId}~{YYYY-MM}`. Added to complete database backups. Publish the included merged rules before the new web app. Firebase usage for backfill and monthly history reads scales with recorded students and months.
+- Fee-bill appearance and automated delivery: see `docs/FEE-BILL-FOLLOWUP.md`. Existing fee issuance is preserved; actual delivery is not enabled without the owner's sample and configured server-side providers.
+
+## v6.4.0 — operations and one-click communication (24 Dec 2026)
+- Name-to-message shortcuts across attendance and staff contact directory, using exact UIDs and editable attendance-context drafts.
+- Firebase callable operations, verified parent portal, attendance absence alerts, monthly fee review / PDF / delivery queue, daily and monthly reports, and managed export schedule.
+- All automated sending, billing and cloud backups require an owner-configured Firebase project and explicit activation. See [Operations setup and safeguards](docs/OPERATIONS-V64.md).

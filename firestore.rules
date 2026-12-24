@@ -1,183 +1,990 @@
 rules_version = '2';
-
-// =============================================================================
-// Strength Portal — Firestore security rules
-//
-// Replaces Firebase "test mode" (which lets ANYONE on the internet read and
-// write your whole database). Deploy these before giving the app to real users.
-//
-//   Deploy from the Firebase console:
-//     Firestore Database -> Rules -> paste this file -> Publish
-//   Or with the CLI (firebase.json in this repo points here):
-//     firebase deploy --only firestore:rules
-//
-// Model: every staff member signs in with email/password; their role is stored
-// in users/{uid}. Guests use anonymous sign-in (QR passes). Nothing is readable
-// or writable without being signed in, and sensitive writes (accounts, roles,
-// settings) are limited to the Super Admin.
-// =============================================================================
-
+// APEIs portals — production rules v5.4 + Strength Portal v6.1.0 linked-transfer update
+// Merged from the owner-supplied deployed rules; unrelated portal matches retained.
+// Roles: superadmin, hq, viewer (senior, read-only), principal, clerk
+// Paste into: Firebase console → Firestore Database → Rules → Publish.
 service cloud.firestore {
-  match /databases/{database}/documents {
+  match /databases/{db}/documents {
 
-    // ---- helpers ----------------------------------------------------------
-    function signedIn()  { return request.auth != null; }
-    function uid()       { return request.auth.uid; }
-    function hasUser()   { return signedIn() && exists(/databases/$(database)/documents/users/$(uid())); }
-    function me()        { return get(/databases/$(database)/documents/users/$(uid())).data; }
-    function active()    { return hasUser() && me().active == true; }
-    function role()      { return hasUser() ? me().role : 'guest'; }
-    function isSA()      { return active() && role() == 'superadmin'; }
-    function isStaff()   { return active() && role() in ['superadmin','hq','principal','clerk','teacher','staff']; }
-    // true until the first Super Admin has run first-time setup (meta/setup)
-    function noSetupYet(){ return !exists(/databases/$(database)/documents/meta/setup); }
+    function signedIn()      { return request.auth != null; }
+    function hasProfile()    { return signedIn() && exists(/databases/$(db)/documents/users/$(request.auth.uid)); }
+    function me()            { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
+    // 🔒 access lock (Setup → Users → Access & maintenance): never the Super Admin
+    function app()           { return get(/databases/$(db)/documents/settings/app).data; }
+    function lockedOut()     { return me().role != 'superadmin' && (me().get('locked', false) == true
+                                 || (app().get('lockOn', false) == true
+                                     && (app().get('lockUntil', 0) == 0 || app().get('lockUntil', 0) > request.time.toMillis())
+                                     && (app().get('lockScope', 'viewers') == 'all' || me().role == 'viewer'))); }
+    function active()        { return hasProfile() && me().active == true && !lockedOut(); }
+    function isSA()          { return active() && me().role == 'superadmin'; }
+    function isHQ()          { return active() && me().role == 'hq'; }
+    function isClerkOf(s)    { return active() && me().role == 'clerk' && me().school == s; }
+    // v6.3: exact, fail-closed section-head scope. A wing label is never a permission.
+    function sectionHeadP(p) {
+      return p.role == 'principal' && p.get('headMode',
+        p.get('appt','').matches('.*[Hh][Ee][Aa][Dd].*') ||
+        p.get('name','').matches('.*[Ss][Ee][Cc][Tt][Ii][Oo][Nn] [Hh][Ee][Aa][Dd].*') ||
+        (p.get('wing','') != '' && p.get('wing','') != 'Whole school / office' &&
+         !p.get('appt','').matches('^[Pp][Rr][Ii][Nn][Cc][Ii][Pp][Aa][Ll]$'))) == true;
+    }
+    function sectionHead() { return sectionHeadP(me()); }
+    function headScopeP(p,s,c,x) {
+      return sectionHeadP(p) && p.school == s && p.get('headSchool',s) == s &&
+        c != '' && x != '' && (c + '|' + x) in p.get('headSections',
+          [p.get('tcl','') + '|' + p.get('tsec','')]);
+    }
+    function headScope(s,c,x) { return headScopeP(me(),s,c,x); }
+    function isHeadOf(s,c,x) { return active() && headScope(s,c,x); }
+    function schoolAttendanceRead(p,d) {
+      return p.role in ['superadmin','hq'] ||
+        (p.role == 'viewer' && p.get('stuView',false)) ||
+        (p.school == d.school && (p.role == 'clerk' ||
+        (p.role == 'principal' && !sectionHeadP(p)) || headScopeP(p,d.school,d.cl,d.sec) ||
+        (p.role == 'teacher' && p.get('tcl','') == d.cl && p.get('tsec','') == d.sec)));
+    }
+    function studentRead(d) {
+      return active() && (schoolAttendanceRead(me(),d) ||
+        (me().role == 'staff' && me().get('acc','fig') == 'stu' && me().school == d.school));
+    }
+    function attendanceRead(d) { return active() && schoolAttendanceRead(me(),d); }
+    function isPrincipalOf(s){ return active() && me().role == 'principal' && !sectionHead() && me().school == s; }
+    function isStuViewer()   { return active() && me().role == 'viewer' && me().get('stuView', false) == true; }   // APEI Sectt staff: read-only, all schools
+    function myPrev()        { return active() ? me().get('prevUids', []) : []; }
+    function isStaff()       { return active() && me().role in ['superadmin','hq','principal','clerk'] && !sectionHead(); }
+    function isClerk()       { return active() && me().role == 'clerk'; }
+    function mailOfficer()   { return active() && (me().role == 'superadmin' || (me().role == 'hq' && me().get('mailAll', false) == true)); }
+    function isTeacherOf(s, c, x) { return active() && me().role == 'teacher' && me().school == s && me().tcl == c && me().tsec == x; }   // a class teacher: own class-section only
+    // minutes a clerk may undo his own entry: his own setting, else the general setting, else 15
+    function voidMins()      { return me().get('voidMin', get(/databases/$(db)/documents/settings/app).data.get('voidMinutes', 15)); }
+    function setupDone()     { return exists(/databases/$(db)/documents/meta/setup); }
+    // 🎟 guests (QR codes): an anonymous sign-in that joined with a guest QR; never anything but reading
+    function isAnon()        { return signedIn() && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
+    function gRec()          { return get(/databases/$(db)/documents/guests/$(request.auth.uid)).data; }
+    function gPass()         { return get(/databases/$(db)/documents/guestPasses/$(gRec().pass)).data; }
+    function gOk()           { return isAnon() && exists(/databases/$(db)/documents/guests/$(request.auth.uid))
+                                 && gRec().get('blocked', false) != true
+                                 && (gRec().get('until', 0) == 0 || gRec().get('until', 0) > request.time.toMillis())
+                                 && (gRec().get('keep', false) == true
+                                     || (gPass().get('active', false) == true
+                                         && (gPass().get('until', 0) == 0 || gPass().get('until', 0) > request.time.toMillis()))); }
+    function gp(p)           { return gPass().get('p', {}).get(p, {}); }
+    function gFig(p)         { return gOk() && gp(p).get('on', false) == true; }                       // figures only
+    function gNames(p)       { return gFig(p) && gp(p).get('mode', 'fig') == 'names'; }               // view-only with names
+    function gSch(p, s)      { return gp(p).get('sch', []).size() == 0 || s in gp(p).get('sch', []); }
+    // 👁 v5.8 — rights given with ticks: a viewer login (users.vr, vSch) or a guest QR (p.strength.r, sch)
+    function vRight(k, s)    { return active() && me().role == 'viewer' && k in me().get('vr', []) && (me().get('vSch', []).size() == 0 || s in me().get('vSch', [])); }
+    function gRight(k, s)    { return gFig('strength') && k in gp('strength').get('r', []) && gSch('strength', s); }
+    function passOpen(id)    { return get(/databases/$(db)/documents/guestPasses/$(id)).data.get('active', false) == true
+                                 && (get(/databases/$(db)/documents/guestPasses/$(id)).data.get('until', 0) == 0
+                                     || get(/databases/$(db)/documents/guestPasses/$(id)).data.get('until', 0) > request.time.toMillis()); }
+    // other posts (Sports Teacher, CCA…): own school; student records only when the post allows
+    function isStaffStuOf(s) { return active() && me().role == 'staff' && me().get('acc', 'fig') == 'stu' && me().school == s; }
+    // accounts with a narrow view (class teachers, other posts) never read the lists with names of all schools
+    function wide()          { return active() && !(me().role in ['teacher','staff']) && !sectionHead(); }
+    function onlyChanges(keys){ return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
 
-    // ---- per-school isolation helpers -------------------------------------
-    // A user's own school code, or null for org-wide roles (school == 'ALL').
-    function myschool()   { return (hasUser() && me().school != 'ALL') ? me().school : null; }
-    // Roles that may write/read ONLY their own school's student & strength data.
-    function ownSchool()  { return active() && role() in ['principal','clerk','staff']; }
-    // Roles that may write ANY school's data (headquarters / super admin).
-    function broadWriter(){ return isSA() || (active() && role() == 'hq'); }
-    // Roles that may read EVERY school's individual student records.
-    function seesAllStudents() {
-      return isSA()
-          || (active() && role() == 'hq')
-          || (active() && role() == 'viewer' && me().stuView == true)
-          || (active() && role() == 'staff'  && me().acc == 'stu');
+    // One-time first-run: the very first signed-in person becomes Super Admin.
+    match /meta/setup {
+      allow read: if signedIn();
+      allow create: if signedIn() && !setupDone()
+        && getAfter(/databases/$(db)/documents/users/$(request.auth.uid)).data.role == 'superadmin';
+      allow update, delete: if false;
     }
 
-    // ---- accounts & setup (admin-only, with a first-run bootstrap) ---------
-    match /users/{userId} {
-      allow read:   if signedIn();
-      // the very first authenticated user may create their own Super Admin
-      // record during first-time setup; afterwards only a Super Admin can.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isSA() || mailOfficer());
+      // v4.75 — a principal / section head sees the logins of his own school, and may switch off the login of someone who left
+      allow read: if isPrincipalOf(resource.data.school);
+      allow update: if isPrincipalOf(resource.data.school) && request.auth.uid != uid && resource.data.role in ['teacher','clerk','staff','principal']
+                    && request.resource.data.active == false && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','flagLeave','flagBy','flagMs']);
+      // the DQ Office makes / switches off replacement logins (never Super Admin, DQ or viewer accounts)
+      allow create: if isHQ() && request.resource.data.role in ['teacher','clerk','staff','principal'] && request.resource.data.get('mustSetup', false) == true;
+      allow update: if isHQ() && resource.data.role in ['teacher','clerk','staff','principal'] && request.resource.data.role == resource.data.role
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','replacedBy','replacedAt','flagLeave']);   // DQ users allowed to send messages need the list of people
       allow create: if isSA()
-                    || (uid() == userId && noSetupYet()
-                        && request.resource.data.role == 'superadmin');
+        || (request.auth.uid == uid && !setupDone()
+            && request.resource.data.role == 'superadmin'
+            && existsAfter(/databases/$(db)/documents/meta/setup));
+      allow update: if isSA()
+        // each person completes / corrects only his own details (first sign-in, ☰ My account, moving to his own Gmail)
+        || (request.auth.uid == uid && hasProfile()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','mobile','cnic','mustSetup','initPw','setupMs','email'])
+            && request.resource.data.get('mustSetup', false) == false
+            && request.resource.data.role == resource.data.role && request.resource.data.school == resource.data.school);
+      allow delete: if isSA();
+    }
+
+    match /settings/{id} {
+      allow read: if active() || (hasProfile() && id == 'app') || (id == 'app' && gOk());   // a locked-out person may read only the message
+      allow write: if isSA();
+    }
+
+    // School structure: classes, sections, capacity, opening strength.
+    match /schools/{code} {
+      allow read: if active() || gOk();
+      allow write: if isSA();
+    }
+
+    // Live movement counters (d), category counters (c) and typed waiting counts (w) — one document per school.
+    match /strength/{code} {
+      allow read: if active() || (gFig('strength') && gSch('strength', code));
+      allow create: if isSA();
+      allow update: if isSA() || isHQ() || isClerkOf(code);
+      allow delete: if false;
+    }
+
+    // v6.1.0: linked movement records must be created against this same approval commit.
+    function linkedTxCreate(id, d) {
+      let t = tfrNow(d.tfrId);
+      let n = tfrAfter(d.tfrId);
+      return (isSA() || isHQ()) && t.status == 'school_accepted'
+        && n.status == 'approved' && n.tfrAppId == d.tfrAppId
+        && ((d.action == 'APEI_OUT' && d.school == n.from && id == n.outTxId && d.studentId == n.outTx.studentId
+            && pupilAfter(d.studentId).school == n.from && pupilAfter(d.studentId).status == 'Transferred out'
+            && pupilAfter(d.studentId).get('pendTfr', '') == '')
+          || (d.action == 'APEI_IN' && d.school == n.to && id == n.inTx
+            && pupilAfter(d.studentId).school == n.to && pupilAfter(d.studentId).status == 'On roll'
+            && pupilAfter(d.studentId).admNo == d.admNo))
+        && d.status == 'ok';
+    }
+    // Append-only movement log. Entries are never deleted, only marked void.
+    match /transactions/{id} {
+      allow read: if wide() || gNames('strength');
+      allow create: if (isSA() || isHQ() || isClerkOf(request.resource.data.school))
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.status in ['ok','pending']
+        && request.resource.data.at == request.time
+        && (!linkedMove(request.resource.data) || linkedTxCreate(id, request.resource.data));
+      // DQ Office: approve / reject / void; a clerk may cancel his own entry while it waits for approval
+      allow update: if !linkedMove(resource.data) && !linkedMove(request.resource.data) && (isSA() || isHQ()
+        || (isClerkOf(resource.data.school) && resource.data.status in ['pending','returned'] && resource.data.by == request.auth.uid
+            && request.resource.data.status == 'cancelled' && onlyChanges(['status']))
+        // v4.65: an entry returned for correction may be sent again by the clerk who made it
+        || (isClerkOf(resource.data.school) && resource.data.status == 'returned' && resource.data.by == request.auth.uid
+            && request.resource.data.status == 'pending' && onlyChanges(['status','resentAt']))
+        || (isClerkOf(resource.data.school)
+            && request.resource.data.status == 'void'
+            && onlyChanges(['status','voidBy','voidAt','voidReason'])
+            && (
+                 resource.data.action == 'APEI_OUT'                       // cancelling / restoring a transfer
+              || (resource.data.by == request.auth.uid                    // undo own entry
+                  && resource.data.action != 'APEI_IN'
+                  && request.time < resource.data.at + duration.value(voidMins(), 'm'))
+            )));
+      allow delete: if isSA() && !linkedMove(resource.data) && resource.data.status in ['void','rejected','cancelled'];   // Super Admin removes dead entries for ever
+    }
+
+
+    // v6.1.0: internal parent requests link the source pupil to an operational transfer.
+    function linkedMove(d) { return !(d.get('tfrAppId', '') in ['', null]); }
+    function parentLinked(d) { return !(d.get('linkedTfrId', '') in ['', null]); }
+    function tfrNow(id) { return get(/databases/$(db)/documents/transfers/$(id)).data; }
+    function tfrAfter(id) { return getAfter(/databases/$(db)/documents/transfers/$(id)).data; }
+    function parentAfter(id) { return getAfter(/databases/$(db)/documents/tfrapps/$(id)).data; }
+    function approvalAfter(id) { return getAfter(/databases/$(db)/documents/approvals/$(id)).data; }
+    function txAfter(id) { return getAfter(/databases/$(db)/documents/transactions/$(id)).data; }
+    function pupilAfter(id) { return getAfter(/databases/$(db)/documents/students/$(id)).data; }
+    function isLinkedApproval(d) {
+      return d.get('type', '') == 'tfr' && d.get('tfrId', '') != ''
+        && exists(/databases/$(db)/documents/transfers/$(d.tfrId))
+        && linkedMove(tfrNow(d.tfrId));
+    }
+    function linkedStart(id, d) {
+      let p = parentAfter(d.tfrAppId);
+      let r = pupilAfter(d.outTx.studentId);
+      let prior = get(/databases/$(db)/documents/students/$(d.outTx.studentId)).data;
+      return (isSA() || isClerkOf(d.from)) && d.status == 'sent'
+        && d.by == request.auth.uid && d.at == request.time
+        && d.from != d.to && d.from != '__other'
+        && p.status == 'Approved' && p.linkedTfrId == id
+        && p.curSchool == d.from && p.choice1 == d.to && p.linkedStudentId == d.outTx.studentId
+        && prior.school == d.from && prior.status == 'On roll' && prior.get('pendTfr', '') in ['', null]
+        && r.school == d.from && r.status == 'On roll' && r.pendTfr == id;
+    }
+    function linkedAllot(id, d, n) {
+      let a = approvalAfter(n.approvalId);
+      return (isSA() || isClerkOf(d.to)) && n.status == 'school_accepted'
+        && n.approvalId != '' && a.status == 'pending' && a.type == 'tfr'
+        && a.tfrId == id && a.school == d.to && a.from == d.from
+        && a.by == request.auth.uid && a.toCl == n.toCl && a.toSec == n.toSec
+        && a.get('newAdm', '') != ''
+        && onlyChanges(['status','approvalId','toCl','toSec','accBy','accAt']);
+    }
+    function linkedComplete(id, d, n) {
+      let p = parentAfter(d.tfrAppId);
+      let a = approvalAfter(d.approvalId);
+      let out = txAfter(n.outTxId);
+      let into = txAfter(n.inTx);
+      return (isSA() || isHQ()) && n.status == 'approved'
+        && n.inTx != n.outTxId
+        && p.status == 'Transferred' && p.linkedTfrId == id && p.admittedTx == n.inTx && p.admittedTo == d.to
+        && a.status == 'approved' && a.tfrId == id
+        && out.tfrId == id && out.tfrAppId == d.tfrAppId && out.action == 'APEI_OUT' && out.school == d.from
+        && out.studentId == d.outTx.studentId && out.status == 'ok'
+        && into.tfrId == id && into.tfrAppId == d.tfrAppId && into.action == 'APEI_IN' && into.school == d.to
+        && into.status == 'ok'
+        && onlyChanges(['status','inTx','outTxId','toCl','toSec','accBy','accAt','apprBy','apprAt']);
+    }
+    function linkedDecide(id, d, n) {
+      return (isSA() || isHQ()) && (
+        (n.status == 'sent' && n.get('approvalId', '') == ''
+          && approvalAfter(d.approvalId).status == 'returned'
+          && onlyChanges(['status','accNote','approvalId']))
+        || (n.status == 'rejected' && approvalAfter(d.approvalId).status == 'rejected'
+          && onlyChanges(['status','rejReason','rejBy','rejAt']))
+        || (n.status == 'approved' && linkedComplete(id, d, n)));
+    }
+    function linkedCancel(id, d, n) {
+      let p = parentAfter(d.tfrAppId);
+      return (isSA() || isClerkOf(d.from)) && n.status == 'cancelled'
+        && p.status == 'Approved' && !parentLinked(p)
+        && onlyChanges(['status','cancelBy','cancelAt']);
+    }
+
+    // Ordinary inter-APEI transfers retain the original permissions.
+    // Linked transfers now permit only the intended role and state transitions.
+    match /transfers/{id} {
+      allow read: if wide() || gNames('strength');
+      allow create: if (!linkedMove(request.resource.data) && (isSA() || isHQ() || isClerkOf(request.resource.data.from)))
+        || (linkedMove(request.resource.data) && linkedStart(id, request.resource.data));
+      allow update: if (!linkedMove(resource.data) && !linkedMove(request.resource.data)
+          && (isSA() || isHQ() || isClerkOf(resource.data.to) || isClerkOf(resource.data.from)))
+        || (linkedMove(resource.data) && (
+          (resource.data.status == 'sent' && (
+            (request.resource.data.status == 'school_accepted' && linkedAllot(id, resource.data, request.resource.data))
+            || ((isSA() || isClerkOf(resource.data.to)) && request.resource.data.status == 'rejected'
+                && onlyChanges(['status','rejReason','rejBy','rejAt']))))
+          || (resource.data.status == 'school_accepted' && linkedDecide(id, resource.data, request.resource.data))
+          || (resource.data.status in ['sent','rejected'] && linkedCancel(id, resource.data, request.resource.data))));
+      // Keep previously effective Super Admin cleanup permission for legacy records only.
+      // The separate, time-limited full backup restore permission below is unchanged.
+      allow delete: if isSA() && !linkedMove(resource.data);
+    }
+
+    // One summary per day, used for the trend chart. Anyone signed in may create today's; only Super Admin may overwrite.
+    match /snapshots/{day} {
+      allow read: if active() || gFig('strength');
+      allow create: if active();
+      allow update: if isSA();
+      allow delete: if false;
+    }
+
+    // Student data bank. All school staff can read (search, siblings across campuses); the Senior/Viewer cannot.
+    // Clerks write their own school only; HQ / DQ Office may correct any record; only Super Admin deletes.
+    match /students/{id} {
+      allow read: if studentRead(resource.data);
+      allow create: if isSA() || isHQ() || isClerkOf(request.resource.data.school);
+      allow update: if isSA() || isHQ() || (isClerkOf(resource.data.school) && request.resource.data.school == resource.data.school
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ver']))   // only DQ / Super Admin verify
+                    || (isPrincipalOf(resource.data.school) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['flags','flag','flagHist','updatedAt','updatedBy']));   // a principal may only flag records
+      // moving a record to Trash (Super Admin or HQ): the copy must be written to trash in the same batch
+      allow delete: if isSA() || (isHQ() && existsAfter(/databases/$(db)/documents/trash/$(id)));
+    }
+
+    // Who opened which page (one document per user per day). Each person writes only their own.
+    match /activity/{id} {
+      allow read: if isSA() || isHQ() || (request.auth != null && (resource.data.uid == request.auth.uid || resource.data.uid in myPrev()));
+      allow create, update: if request.auth != null && request.resource.data.uid == request.auth.uid && id.matches(request.auth.uid + '_.*')
+                            && (!isAnon() || (gOk() && request.resource.data.role == 'guest'));
+      allow delete: if isSA();
+    }
+    // Strength counted from the data bank (shared so that viewers see the same figures)
+    match /bankStr/{school} {
+      allow read: if active() || (gFig('strength') && gSch('strength', school));
+      allow write: if isSA() || isHQ() || isClerkOf(school) || isPrincipalOf(school);   // principal: to show his flags in the index
+    }
+    // Print / download requests: everyone asks, the Super Admin (or the DQ Office while delegated) decides; uses are added by the asker.
+    match /printReq/{id} {
+      allow read: if isSA() || isHQ() || (request.auth != null && (resource.data.by == request.auth.uid || resource.data.by in myPrev()));
+      allow create: if active() && request.resource.data.by == request.auth.uid && (request.resource.data.status == 'pending'
+                    || (request.resource.data.status == 'auto' && request.resource.data.key == 'jobcard'));   // v5.0 — a printed job card is only recorded
+      allow update: if isSA()
+        || (isHQ() && get(/databases/$(db)/documents/settings/app).data.get('printDelegUntil', 0) > request.time.toMillis())
+        || (request.auth != null && resource.data.by == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uses','lastUse']));
+      allow delete: if isSA();
+    }
+    // Pictures of a student's documents (B-Form, CNICs, certificates…): own school only for clerks / principals
+    match /stuDocs/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school);
+      allow create: if (isSA() || isHQ() || isClerkOf(request.resource.data.school)) && request.resource.data.by == request.auth.uid;
+      allow delete: if isSA() || isHQ();
+    }
+    // Pictures of the front banner (set by the Super Admin, seen by all)
+    match /heroImg/{id} { allow read: if active(); allow write: if isSA(); }
+    // Record of Excel uploads (who, which school, file, rows)
+    match /uploads/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school) || (active() && me().role == 'viewer');
+      allow create: if active() && request.resource.data.by == request.auth.uid;
+      allow delete: if isSA();
+    }
+    // The Super Admin's second check of his own entries — his alone
+    match /saChk/{id} { allow read, write: if isSA(); }
+    // Restore points (Super Admin only) and the Super Admin's right to put any of these back exactly
+    match /restore/{id} { allow read, write: if isSA(); }
+    match /restoreData/{id} { allow read, write: if isSA(); }
+    // v4.71 complete backup & restore: the Super Admin may read every collection; he may write any collection
+    // (except meta) only inside a restore window he opens himself (settings/app.restoreOpenUntil, at most a few minutes ahead)
+    match /{col}/{id} {
+      allow read: if isSA();
+      allow write: if isSA() && col != 'meta' && !col.matches('ops.*') && app().get('restoreOpenUntil', 0) > request.time.toMillis();
+    }
+    match /{col}/{id} {
+      allow write: if isSA() && col in ['settings','schools','strength','students','waiting','dcare','feeRet','trash'];
+    }
+    // Announcement "Done" replies: each person writes only their own; Super Admin / DQ Office read all.
+    match /annResp/{id} {
+      allow read: if isSA() || isHQ() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create, update: if request.auth != null && !isAnon() && request.resource.data.uid == request.auth.uid && id.matches('.*_' + request.auth.uid);
+      allow delete: if isSA();
+    }
+    // System changes (settings, users, Trash, duplicates…): written by staff, never changed.
+    match /audit/{id} {
+      allow read: if isSA() || isHQ();
+      allow create: if isStaff() && request.resource.data.by == request.auth.uid;
+      allow delete: if isSA();   // the Super Admin may delete his own private log (Setup → Backup & data)
+    }
+    // Fee payments per student, and the photo of the paid slip.
+    match /feePay/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school);
+      allow create: if isSA() || isHQ() || isClerkOf(request.resource.data.school);
+      allow update, delete: if isSA();
+    }
+    // v5.7 — fee bills. feeBill: the bills as issued, one document per section and month; a clerk issues for his own school, only SA / DQ change or cancel.
+    match /feeBill/{id} {
+      allow read: if isSA() || isHQ() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school);
+      allow create: if isSA() || isHQ() || (isClerkOf(request.resource.data.school) && request.resource.data.by == request.auth.uid);
+      allow update, delete: if isSA() || isHQ();
+    }
+    // feeChg: funds, fines and discounts. A clerk's entry is for his own school and waits for approval (st = pending).
+    match /feeChg/{id} {
+      allow read: if isSA() || isHQ() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school) || (resource.data.school == 'ALL' && isStaff());
+      allow create: if isSA() || isHQ() || (isClerkOf(request.resource.data.school) && request.resource.data.st == 'pending' && request.resource.data.by == request.auth.uid);
+      allow update, delete: if isSA() || isHQ();
+    }
+    // feeNo: the bank's number of each student, one document per school
+    match /feeNo/{school} {
+      allow read: if isSA() || isHQ() || isClerkOf(school) || isPrincipalOf(school);
+      allow write: if isSA() || isHQ() || isClerkOf(school);
+    }
+    match /feeSlip/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school);
+      allow create: if isSA() || isHQ() || isClerkOf(request.resource.data.school);
       allow update, delete: if isSA();
     }
 
-    match /meta/{doc} {
-      allow read:  if signedIn();
-      allow write: if isSA() || noSetupYet();
+
+    // Approvals: keep all existing types and roles; linked transfers require a matching allotment/decision.
+    function linkedApprovalCreate(id, a) {
+      let t = tfrAfter(a.tfrId);
+      return (isSA() || isClerkOf(t.to)) && a.status == 'pending'
+        && t.status == 'school_accepted' && t.approvalId == id
+        && a.school == t.to && a.from == t.from && a.newAdm != '';
+    }
+    function linkedApprovalDecide(id, a, n) {
+      let t = tfrNow(a.tfrId);
+      let after = tfrAfter(a.tfrId);
+      return (isSA() || isHQ()) && a.status == 'pending'
+        && t.status == 'school_accepted' && t.approvalId == id
+        && ((n.status == 'approved' && after.status == 'approved')
+          || (n.status == 'returned' && after.status == 'sent' && after.get('approvalId', '') == '')
+          || (n.status == 'rejected' && after.status == 'rejected'))
+        && onlyChanges(['status','decidedBy','decidedByName','decidedAt','decidedMs','decNote']);
+    }
+    match /approvals/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school);
+      allow create: if (isSA() || isHQ() || isClerkOf(request.resource.data.school)
+                     || (isPrincipalOf(request.resource.data.school) && request.resource.data.type == 'login'))
+                     && request.resource.data.by == request.auth.uid
+                     && (!isLinkedApproval(request.resource.data) || linkedApprovalCreate(id, request.resource.data));
+      allow update: if (!isLinkedApproval(resource.data) && !isLinkedApproval(request.resource.data) && (
+        isSA() || isHQ()
+        // a school closes its own waiting request when it deletes the record (v4.57)
+        || (isClerkOf(resource.data.school) && resource.data.status == 'pending' && request.resource.data.status == 'withdrawn'
+            && onlyChanges(['status','decNote','decidedBy','decidedByName','decidedMs']))))
+        || (isLinkedApproval(resource.data) && linkedApprovalDecide(id, resource.data, request.resource.data));
     }
 
-    match /settings/{doc} {
-      allow read:  if signedIn();
-      allow write: if isSA() || role() == 'hq' || noSetupYet();
+    // Trash: deleted student records wait here. Restore = HQ or Super Admin; delete for ever = Super Admin only.
+    match /trash/{id} {
+      allow read: if isSA() || isHQ();
+      allow create: if (isSA() || isHQ()) && request.resource.data.delBy == request.auth.uid;
+      allow delete: if isSA() || (isHQ() && existsAfter(/databases/$(db)/documents/students/$(id)));
     }
 
-    // ---- operational data: any staff may write, any signed-in user reads ---
-    match /schools/{doc}      { allow read: if signedIn(); allow write: if isStaff() || noSetupYet(); }
-
-    // Strength figures are shared org-wide (everyone sees the totals), but a
-    // school-scoped user may only WRITE their own school's figures.
-    // Doc id == the school code.
-    match /strength/{doc} {
-      allow read:  if signedIn();
-      allow write: if noSetupYet() || broadWriter() || (ownSchool() && doc == myschool());
+    // Small search index, one document per school (kept in step with every student change).
+    match /stuIdx/{school} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(school) || isPrincipalOf(school) || isStaffStuOf(school);
+      allow write: if isSA() || isHQ() || isClerkOf(school);
     }
 
-    // Individual STUDENT RECORDS are walled per school. A school-scoped user can
-    // only read/write students of their own school; org-wide roles see all.
-    match /students/{doc} {
-      allow read:          if seesAllStudents() || (active() && resource.data.school == myschool());
-      allow create:        if broadWriter() || (ownSchool() && request.resource.data.school == myschool());
-      allow update, delete:if broadWriter() || (ownSchool() && resource.data.school == myschool());
-    }
-    // Student index, keyed by school code.
-    match /stuIdx/{doc} {
-      allow read:  if seesAllStudents() || (active() && doc == myschool());
-      allow write: if broadWriter() || (ownSchool() && doc == myschool());
+    // 👁 v5.8 — small lists for those rights, one document per school and part: JM_a names, JM_p phones, JM_d birth dates, JM_s rank and unit
+    function liteNeed(p)     { return p == 'a' ? 'list' : (p == 'p' ? 'phone' : (p == 'd' ? 'dob' : 'rank')); }
+    match /stuLite/{id} {
+      allow get: if isSA() || isHQ() || vRight(liteNeed(id.split('_')[1]), id.split('_')[0]) || gRight(liteNeed(id.split('_')[1]), id.split('_')[0]);
+      allow list: if isSA() || isHQ();
+      allow write: if isSA() || isHQ() || isClerkOf(id.split('_')[0]);
     }
 
-    match /daily/{doc}        { allow read: if signedIn(); allow write: if isStaff(); }
-    match /transactions/{doc} { allow read: if signedIn(); allow write: if isStaff(); }
-    // Internal parent applications use a linked operational transfer. These
-    // restrictions also reject an older client trying to admit a portal-school
-    // application directly. External applications and ordinary transfers retain
-    // their existing permissions.
-    function portalSource(d) {
-      return d.get('curSchool', '') != '' && d.get('curSchool', '') != '__other'
-        && exists(/databases/$(database)/documents/schools/$(d.curSchool));
+    // Audit trail of student record edits — never changed or deleted.
+    match /edits/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school);
+      allow create: if isStaff() && request.resource.data.by == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSA();
     }
-    function sourceClerk(d) {
-      return isSA() || (active() && role() == 'clerk' && myschool() == d.from);
-    }
-    function receiverClerk(d) {
-      return isSA() || (active() && role() == 'clerk' && myschool() == d.to);
-    }
-    match /transfers/{doc} {
-      allow read: if signedIn();
-      allow create: if isStaff() && request.resource.data.get('tfrAppId', '') == ''
-        || (sourceClerk(request.resource.data) && request.resource.data.status == 'sent'
-          && request.resource.data.get('tfrAppId', '') != ''
-          && getAfter(/databases/$(database)/documents/tfrapps/$(request.resource.data.tfrAppId)).data.linkedTfrId == doc);
-      allow update: if isStaff() && resource.data.get('tfrAppId', '') == '' && request.resource.data.get('tfrAppId', '') == ''
-        || (resource.data.get('tfrAppId', '') != ''
-          && request.resource.data.tfrAppId == resource.data.tfrAppId
-          && request.resource.data.from == resource.data.from && request.resource.data.to == resource.data.to
-          && resource.data.status in ['sent','school_accepted','rejected']
-          && ((resource.data.status == 'sent' && receiverClerk(resource.data) && request.resource.data.status in ['school_accepted','rejected'])
-           || (resource.data.status == 'school_accepted' && broadWriter() && request.resource.data.status in ['sent','approved','rejected'])
-           || (resource.data.status in ['sent','rejected'] && sourceClerk(resource.data) && request.resource.data.status == 'cancelled')));
-      allow delete: if isStaff() && resource.data.get('tfrAppId', '') == '';
-    }
-    match /tfrapps/{doc} {
-      allow read: if signedIn();
-      allow create: if isStaff() && request.resource.data.get('linkedTfrId', '') == ''
-        && (!portalSource(request.resource.data) || request.resource.data.status != 'Transferred');
-      allow update: if isStaff() && (
-        // A regular application may be edited, provided it is not mislabelled
-        // as a completed internal transfer.
-        (resource.data.get('linkedTfrId', '') == '' && request.resource.data.get('linkedTfrId', '') == ''
-          && (!(portalSource(resource.data) || portalSource(request.resource.data)) || request.resource.data.status != 'Transferred'))
-        // Start link: source confirms, and creates its operational record in the same commit.
-        || (resource.data.get('linkedTfrId', '') == '' && resource.data.status == 'Approved'
-          && request.resource.data.status == 'Approved' && request.resource.data.get('linkedTfrId', '') != ''
-          && (isSA() || (role() == 'clerk' && myschool() == resource.data.curSchool))
-          && getAfter(/databases/$(database)/documents/transfers/$(request.resource.data.linkedTfrId)).data.tfrAppId == doc)
-        // Linked requests cannot be deleted, re-assigned or marked complete by a clerk.
-        || (resource.data.get('linkedTfrId', '') != '' && request.resource.data.get('linkedTfrId', '') == resource.data.linkedTfrId
-          && resource.data.status == 'Approved' && request.resource.data.status == 'Transferred' && broadWriter()
-          && getAfter(/databases/$(database)/documents/transfers/$(resource.data.linkedTfrId)).data.status == 'approved')
-        || (resource.data.get('linkedTfrId', '') != '' && request.resource.data.get('linkedTfrId', '') == ''
-          && resource.data.status == 'Approved' && request.resource.data.status == 'Approved'
-          && (isSA() || (role() == 'clerk' && myschool() == resource.data.curSchool))
-          && getAfter(/databases/$(database)/documents/transfers/$(resource.data.linkedTfrId)).data.status == 'cancelled')
-        || (resource.data.get('linkedTfrId', '') != '' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['remarks','dqRemarks','updatedAt','updatedBy']))
-      );
-      allow delete: if isStaff() && resource.data.get('linkedTfrId', '') == '';
-    }
-    // The existing Approvals screen reads pending items for DQ/SA and queries
-    // by school for clerks. Only the receiver creates linked transfer approvals.
-    match /approvals/{doc} {
-      allow read: if broadWriter() || (active() && resource.data.school == myschool());
-      allow create: if request.resource.data.type == 'tfr' && request.resource.data.status == 'pending'
-        && (isSA() || (role() == 'clerk' && active() && request.resource.data.school == myschool()));
-      allow update: if broadWriter() && resource.data.type == 'tfr' && request.resource.data.type == 'tfr';
-    }
-    match /waiting/{doc}      { allow read: if signedIn(); allow write: if isStaff(); }
-    match /snapshots/{doc}    { allow read: if signedIn(); allow write: if isStaff(); }
-    match /bankStr/{doc}      { allow read: if signedIn(); allow write: if isStaff(); }
-    match /sessions/{doc}     { allow read: if signedIn(); allow write: if isStaff(); }
-    match /dcare/{doc}        { allow read: if signedIn(); allow write: if isStaff(); }
-    match /dcReq/{doc}        { allow read: if signedIn(); allow write: if isStaff(); }
-    match /requests/{doc}     { allow read: if signedIn(); allow write: if isStaff(); }
 
-    // ---- guest (QR) access: anonymous sign-in may read passes & log a visit -
-    match /guestPasses/{doc}  { allow read: if signedIn(); allow write: if isStaff(); }
-    match /guests/{doc}       { allow read: if signedIn(); allow create: if signedIn(); allow update, delete: if isStaff(); }
+    // Daily "entries complete / Nil" lights, one document per day.
+    match /daily/{day} {
+      allow read: if active() || gFig('strength');
+      allow write: if isSA() || isHQ() || isClerk();
+    }
 
-    // ---- self-service signup requests (reviewed by the Super Admin) --------
-    match /signups/{userId} {
-      allow read:   if isSA();
-      allow create: if signedIn() && uid() == userId;
+    // Requests from clerks (e.g. to add more entries after confirming the day); the DQ Office / Super Admin decide.
+    match /requests/{id} {
+      allow read: if isStaff();
+      allow create: if isClerk() && request.resource.data.by == request.auth.uid && request.resource.data.school == me().school;
+      allow update: if isSA() || isHQ() || (isClerk() && resource.data.by == request.auth.uid && request.resource.data.status == 'cancelled');
+      allow delete: if false;
+    }
+
+
+    // Inter-APEI parent transfer requests (seniority list).
+    // A fresh direct admission is permitted only for an explicitly external school.
+    function ordinaryParentUpdate(d, n) {
+      return !parentLinked(d) && !parentLinked(n)
+        && (isSA() || isHQ() || isClerk())
+        && (n.status != 'Transferred' || d.status == 'Transferred'
+          || (d.status == 'Approved' && d.get('curSchool', '') == '__other' && n.get('curSchool', '') == '__other'
+            && (isSA() || isClerkOf(d.choice1)) && n.choice1 == d.choice1));
+    }
+    function parentStart(id, d, n) {
+      let t = tfrAfter(n.linkedTfrId);
+      return !parentLinked(d) && d.status == 'Approved' && n.status == 'Approved'
+        && d.get('deleted', false) != true && d.get('admittedTx', '') in ['', null]
+        && (isSA() || isClerkOf(d.curSchool)) && d.curSchool != '__other' && d.curSchool != d.choice1
+        && t.status == 'sent' && t.tfrAppId == id && t.from == d.curSchool && t.to == d.choice1
+        && t.outTx.studentId == n.linkedStudentId
+        && onlyChanges(['linkedTfrId','linkedStudentId','linkedAt','updatedAt','updatedBy']);
+    }
+    function parentComplete(id, d, n) {
+      let t = tfrAfter(d.linkedTfrId);
+      return (isSA() || isHQ()) && d.status == 'Approved' && n.status == 'Transferred'
+        && t.tfrAppId == id && t.status == 'approved' && n.admittedTx == t.inTx && n.admittedTo == t.to
+        && onlyChanges(['status','admittedTx','admittedTo','admittedAt','updatedAt','updatedBy']);
+    }
+    function parentCancel(id, d, n) {
+      let t = tfrAfter(d.linkedTfrId);
+      return (isSA() || isClerkOf(d.curSchool)) && d.status == 'Approved' && n.status == 'Approved'
+        && !parentLinked(n) && t.tfrAppId == id && t.status == 'cancelled'
+        && onlyChanges(['linkedTfrId','linkedStudentId','linkedAt','updatedAt','updatedBy']);
+    }
+    match /tfrapps/{id} {
+      allow read: if wide() || gNames('strength');
+      allow create: if (isSA() || isHQ() || isClerk()) && !exists(/databases/$(db)/documents/tfrapps/$(id))
+        && request.resource.data.by == request.auth.uid && !parentLinked(request.resource.data)
+        && request.resource.data.status != 'Transferred';
+      allow update: if ordinaryParentUpdate(resource.data, request.resource.data)
+        || (!parentLinked(resource.data) && parentLinked(request.resource.data)
+          && parentStart(id, resource.data, request.resource.data))
+        || (parentLinked(resource.data) && (
+          (parentLinked(request.resource.data) && parentComplete(id, resource.data, request.resource.data))
+          || (!parentLinked(request.resource.data) && parentCancel(id, resource.data, request.resource.data))));
+      // Preserve legacy Super Admin cleanup; never delete a linked request during normal operation.
+      allow delete: if isSA() && !parentLinked(resource.data);
+    }
+
+    // Day care (separate from strength), one document per school.
+    // Day care: only the DQ Office / Super Admin change it; a school clerk sends requests (dcReq) which they approve.
+    match /dcare/{school} {
+      allow read: if active() || (gFig('strength') && gSch('strength', school));
+      allow write: if isSA() || isHQ();
+    }
+    match /dcReq/{id} {
+      allow read: if isSA() || isHQ() || isClerkOf(resource.data.school);
+      allow create: if (isSA() || isHQ() || isClerkOf(request.resource.data.school)) && request.resource.data.status == 'pending' && request.resource.data.by == request.auth.uid;
+      allow update: if isSA() || isHQ();
+      allow delete: if isSA();
+    }
+
+    // Fee defaulter returns, one document per school per date.
+    match /feeRet/{id} {
+      allow read: if wide() || gNames('strength');
+      allow write: if isSA() || isHQ() || isClerkOf(request.resource.data.school);
+      allow delete: if isSA();
+    }
+
+    // Google AI key for reading admission forms — staff may read it (to use it), only Super Admin sets it.
+    // students moving up to another APEI school at the new session (e.g. JM III → BC IV); the receiving school places them
+    // v4.49 — entrance-test details per school/class, and last year's figures for the comparison
+    // v4.49 — 📨 messages. Anyone writes to the Regional Directorate (only himself in 'parts'); SA and allowed DQ users read all and write to anyone;
+    // a principal / section head reads his school's messages sent 'through the head' and may endorse them
+    // v6.2 — safe recipient directory: only display fields, never credentials or contact data.
+    function directoryProfile(uid) { return get(/databases/$(db)/documents/users/$(uid)).data; }
+    function directoryValid(uid) {
+      let p = directoryProfile(uid);
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name','role','school','wing','tcl','tsec','active'])
+        && d.name == p.get('name','') && d.role == p.get('role','')
+        && d.school == p.get('school','') && d.wing == p.get('wing','')
+        && d.tcl == p.get('tcl','') && d.tsec == p.get('tsec','')
+        && d.active == p.get('active',false);
+    }
+    match /mailDirectory/{uid} {
+      allow read: if active();
+      allow create, update: if active() && (request.auth.uid == uid || isSA() ||
+        isPrincipalOf(directoryProfile(uid).get('school',''))) && directoryValid(uid);
+      allow delete: if isSA();
+    }
+    function flagHandler(t) {
+      return t.get('flag',false) == true && active()
+        && (me().role in ['superadmin','hq'] || (me().role == 'clerk' && me().school == t.get('flagSchool','')));
+    }
+    function messageReader(t) {
+      return active() && (me().role == 'superadmin' || (me().role == 'hq' && me().get('mailAll',false))
+        || request.auth.uid in t.parts
+        || (me().role == 'principal' && !sectionHead() && me().school == t.school && t.get('viaHead',false) == true)
+        || (t.get('flag',false) == true && (me().role == 'hq' || (me().role == 'clerk' && me().school == t.get('flagSchool','')))));
+    }
+    function directMessage(d) {
+      return active() && d.get('v62',false) == true && d.from == request.auth.uid
+        && d.fromName == me().get('name','') && d.fromRole == me().role
+        && d.school == me().get('school','ALL') && d.get('bc',false) == false
+        && d.parts is list && d.parts.size() > 0 && d.parts.size() <= 80
+        && request.auth.uid in d.parts && d.cc is list && d.cc.size() <= 30
+        && d.parts.hasAll(d.cc) && (d.toUid == 'rd' || d.toUid in d.parts)
+        && d.status == 'open' && d.flag is bool
+        && (!d.flag || isHQ() || isSA() || me().get('school','ALL') == 'ALL' || d.flagSchool == me().school);
+    }
+    match /msgs/{id} {
+      allow read: if messageReader(resource.data);
+      allow create: if mailOfficer() || directMessage(request.resource.data)
+        || (active() && request.resource.data.from == request.auth.uid && request.resource.data.parts == [request.auth.uid]
+            && request.resource.data.get('bc', false) == false && !request.resource.data.get('v62',false)
+            && !request.resource.data.get('flag',false));
+      allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','addrBy','resolvedBy','resolvedAtMs','posts','lastMs','lastBy','readBy'])
+            && request.resource.data.status in ['open','addressed']
+            && request.resource.data.get('resolvedBy','') == request.auth.uid
+            && request.resource.data.lastBy == request.auth.uid && flagHandler(resource.data))
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['posts','lastMs','lastBy','readBy','endorsed'])
+            && messageReader(resource.data)) || mailOfficer();
+      allow delete: if isSA();
+    }
+    // Photos are individually bounded and inherit the parent conversation's access.
+    match /msgPhotos/{id} {
+      allow read: if isSA() || messageReader(get(/databases/$(db)/documents/msgs/$(resource.data.threadId)).data);
+      allow create: if active() && request.resource.data.keys().hasOnly(['threadId','by','data','at'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.data is string && request.resource.data.data.size() <= 350000
+        && request.resource.data.data.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')
+        && messageReader(getAfter(/databases/$(db)/documents/msgs/$(request.resource.data.threadId)).data);
+      allow update: if false;
+      allow delete: if isSA();
+    }
+    function attendanceOutputScope(d) {
+      return (active() && (me().role in ['superadmin','hq']
+        || (me().role in ['clerk','principal'] && !sectionHead() && me().school == d.school)
+        || headScope(d.school,d.cl,d.sec)
+        || (me().role == 'teacher' && me().school == d.school && me().tcl == d.cl && me().tsec == d.sec)
+        || (me().role == 'viewer' && (me().get('stuView',false) || ('att' in me().get('vr',[]) && (me().get('vSch',[]).size() == 0 || d.school in me().get('vSch',[])))))))
+        || gRight('att',d.school);
+    }
+    match /attPrints/{id} {
+      allow read: if isSA() || isHQ() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school)
+        || ((active() || gOk()) && resource.data.by == request.auth.uid);
+      allow create: if attendanceOutputScope(request.resource.data)
+        && request.resource.data.keys().hasOnly(['school','cl','sec','period','kind','mode','by','byName','byRole','atMs','at'])
+        && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time
+        && request.resource.data.kind in ['register','month','day']
+        && request.resource.data.mode in ['print / PDF','Excel download']
+        && (hasProfile() ? (request.resource.data.byName == me().get('name','') && request.resource.data.byRole == me().role) : true);
+      allow update, delete: if false;
+    }
+    // v4.49 — attendance: one document per section per day; teachers mark only their own class
+    // v4.49 — attendance log: every marking and every amendment (who, what, why); kept separate from the main log
+    match /attLog/{id} {
+      allow read: if attendanceRead(resource.data) && me().role != 'teacher';
+      allow create: if active() && request.resource.data.by == request.auth.uid &&
+        (schoolAttendanceRead(me(),request.resource.data) && me().role != 'viewer');
+      allow update, delete: if isSA();
+    }
+    function attendanceWriter(d) {
+      return active() && (me().role in ['superadmin','hq'] ||
+        (me().school == d.school && (me().role == 'clerk' ||
+         (me().role == 'principal' && !sectionHead()) || headScope(d.school,d.cl,d.sec) ||
+         (me().role == 'teacher' && me().tcl == d.cl && me().tsec == d.sec && d.byUid == request.auth.uid))));
+    }
+    // Stable student ID plus calendar month. Prior location is provenance, not permission.
+    function historyStudent(id) {
+      return get(/databases/$(db)/documents/students/$(id.split('~')[0])).data;
+    }
+    function historyReader(id) {
+      let u = historyStudent(id);
+      return active() && (me().role in ['superadmin','hq'] ||
+        (me().role == 'viewer' && me().get('stuView',false)) ||
+        (me().school == u.school && (me().role == 'clerk' ||
+          (me().role == 'principal' && !sectionHead()) || headScope(u.school,u.cl,u.sec) ||
+          (me().role == 'teacher' && me().tcl == u.cl && me().tsec == u.sec))));
+    }
+    function historySource(d) {
+      return getAfter(/databases/$(db)/documents/att/$(d.lastSource)).data;
+    }
+    function historyValid(id,d) {
+      let src = historySource(d);
+      let e = d.cells[d.lastSource];
+      let st = d.stuId;
+      return d.keys().hasOnly(['stuId','ym','lastSource','cells']) &&
+        id == st + '~' + d.ym && d.ym == src.ym &&
+        (st in src.get('r',[]) || st in src.get('a',[]) || st in src.get('l',[]) || st in src.get('x',{})) &&
+        e.keys().hasOnly(['school','cl','sec','day','source','st','kind','amended','atMs']) &&
+        e.source == d.lastSource && e.school == src.school && e.cl == src.cl && e.sec == src.sec && e.day == src.day &&
+        e.kind == (st in src.get('a',[]) ? 'A' : (st in src.get('l',[]) ? 'L' : 'P')) &&
+        e.st == src.get('x',{}).get(st,e.kind) &&
+        e.amended == (st in src.get('am',{})) && e.atMs == src.get('amAt',src.get('atMs',0)) &&
+        attendanceWriter(src);
+    }
+    // v6.4: operations documents are server-owned. Parent access is via
+    // verified-email callable only; never read raw pupil or fee collections.
+    match /opsSettings/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsContacts/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsInvoices/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsDelivery/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsBalances/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsDrafts/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsBankReady/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsDaily/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsMonthly/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsNotices/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsBackupRuns/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsRuns/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsAudit/{id} { allow read: if isSA(); allow write: if false; }
+    match /attHistory/{id} {
+      allow get: if isSA() || isHQ() || historyReader(id);
+      allow list: if isSA() || isHQ();
+      // SA may backfill from immutable source registers; normal staff only mirror one validated source.
+      allow create: if isSA() || (historyValid(id,request.resource.data) &&
+        request.resource.data.cells.keys().hasOnly([request.resource.data.lastSource]));
+      allow update: if isSA() || (historyValid(id,request.resource.data) &&
+        request.resource.data.stuId == resource.data.stuId && request.resource.data.ym == resource.data.ym &&
+        request.resource.data.cells.diff(resource.data.cells).affectedKeys().hasOnly([request.resource.data.lastSource]));
+      allow delete: if isSA();
+    }
+    match /att/{id} {
+      allow read: if attendanceRead(resource.data) || vRight('att',resource.data.school) || gRight('att',resource.data.school);
+      allow create: if attendanceWriter(request.resource.data);
+      allow update: if attendanceWriter(request.resource.data) && (isSA() || isHQ() ||
+        (resource.data.school == request.resource.data.school && resource.data.cl == request.resource.data.cl &&
+         resource.data.sec == request.resource.data.sec && resource.data.day == request.resource.data.day));
+      allow delete: if isSA();
+    }
+    match /tests/{id} {
+      allow read: if wide();
+      allow write: if isSA() || isHQ() || isClerkOf(request.resource.data.school) || isPrincipalOf(request.resource.data.school);
+    }
+    match /yoy/{id} {
+      allow read: if active();
+      allow write: if isSA();
+    }
+    match /promoIn/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(resource.data.to) || isClerkOf(resource.data.from) || isPrincipalOf(resource.data.to);
+      allow create, delete: if isSA();
+      allow update: if isSA() || isHQ() || isClerkOf(resource.data.to);
+    }
+    // a new person asks for an account; it works only after the Super Admin makes his users/{uid} record
+    // ===== STAFF PORTAL (teaching, admin & ancillary staff) — same users and roles =====
+    // HR roles: the Regional Director (users.hrRole 'rd', sits in APEI Sectt) and academic coordinators ('coord', own school)
+    function isRD()          { return active() && me().get('hrRole', '') == 'rd'; }
+    function isDA()          { return active() && me().get('hrRole', '') == 'da'; }   // Director Administration & Security
+    function isCoordOf(s)    { return active() && me().get('hrRole', '') == 'coord' && me().school == s; }
+    function hrTop()         { return active() && (me().role in ['superadmin','hq'] || me().get('hrRole', '') in ['rd','da']); }
+    function hrP(s)          { return hrTop() || isPrincipalOf(s) || isCoordOf(s); }            // cases, assessments, remarks
+    function hrC(s)          { return hrP(s) || isClerkOf(s); }                                 // vacancies, interviews, documents, requests
+    function hrIn(L)         { return active() && me().role in ['principal','clerk'] && !sectionHead() && me().school in L; }
+    function staffRead(sc) { return active() && (me().role in ['superadmin','hq'] || (me().role == 'viewer' && me().get('stuView', false) == true) || me().get('hrRole', '') in ['rd','da']
+                                 || (me().role in ['clerk','principal'] && !sectionHead() && me().school == sc) || (me().get('hrRole', '') == 'coord' && me().school == sc)); }
+    // v4.76 — 🔌 the Staff Portal / HR switches (settings/app.portals) are kept by the database too: while off, only the Super Admin gets in
+    function portOff(k)      { return app().get('portals', {}).get(k, {}).get('off', false) == true; }
+    function staffUp()       { return !portOff('staff') || isSA(); }
+    function hrUp()          { return (!portOff('staff') && !portOff('hr')) || isSA(); }
+    match /staff/{id} {
+      allow read: if staffUp() && (staffRead(resource.data.school) || (gNames('staff') && gSch('staff', resource.data.school))
+                  || (request.auth != null && resource.data.get('uid', '') == request.auth.uid));
+      allow create: if staffUp() && (isSA() || isHQ() || isClerkOf(request.resource.data.school));
+      allow update: if staffUp() && (hrTop()
+                    || (isClerkOf(resource.data.school) && request.resource.data.school == resource.data.school)
+                    || (isPrincipalOf(resource.data.school) && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['conf','ret','retBy'])
+                                                               || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hrT','updatedAt']))));
+      allow delete: if staffUp() && (isSA());
+    }
+    match /staffCfg/{id}   { allow read: if staffUp() && (active() || gFig('staff')); allow write: if staffUp() && (isSA()); }
+    match /staffPosts/{id} { allow read: if staffUp() && (active() || gFig('staff')); allow write: if staffUp() && (isSA() || isHQ()); }
+    match /staffCount/{id} { allow read: if staffUp() && (active() || gFig('staff')); allow write: if staffUp() && (isSA() || isHQ() || isClerkOf(id)); }
+    match /staffAppr/{id} {
+      allow read: if staffUp() && (isSA() || isHQ() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school));
+      allow create: if staffUp() && ((isSA() || isHQ() || isClerkOf(request.resource.data.school)) && request.resource.data.by == request.auth.uid && request.resource.data.status == 'pending');
+      allow update: if staffUp() && (isSA() || isHQ());
+    }
+    match /staffLeave/{id} {
+      allow read: if staffUp() && (staffRead(resource.data.school) || (gNames('staff') && gSch('staff', resource.data.school))
+                  || (request.auth != null && resource.data.get('uid', '') == request.auth.uid));
+      allow create: if staffUp() && ((isSA() || isHQ() || isClerkOf(request.resource.data.school) || isPrincipalOf(request.resource.data.school) || hrTop()) && request.resource.data.by == request.auth.uid);
+      allow delete: if staffUp() && (isSA() || isHQ());
+    }
+    match /staffDocs/{id} {
+      allow read: if staffUp() && (staffRead(resource.data.school));
+      allow create: if staffUp() && ((isSA() || isHQ() || isClerkOf(request.resource.data.school)) && request.resource.data.by == request.auth.uid);
+      allow delete: if staffUp() && (isSA() || isHQ());
+    }
+    match /staffEdits/{id} {
+      allow read: if staffUp() && (staffRead(resource.data.school));
+      allow create: if staffUp() && (isStaff() && request.resource.data.by == request.auth.uid
+                    && (isSA() || isHQ() || isClerkOf(request.resource.data.school) || isPrincipalOf(request.resource.data.school)));
+    }
+    // one small line per document upload (for the Dashboard counts)
+    match /docLog/{id} {
+      allow read: if staffUp() && (isSA() || isHQ());
+      allow create: if staffUp() && (isStaff() && request.resource.data.by == request.auth.uid);
+    }
+    // 🎟 Guest QR codes (made by the Super Admin). Anyone holding the code may read that one pass, never the list.
+    // ===== STAFF PORTAL v2.0 — HR & TALENT =====
+    match /hrApplicants/{id} {
+      allow read: if hrUp() && (hrTop() || hrIn(resource.data.schools));
+      allow create: if hrUp() && (hrTop() || hrIn(request.resource.data.schools));
+      allow update: if hrUp() && (hrTop() || hrIn(resource.data.schools));
+      allow delete: if hrUp() && (isSA());
+    }
+    match /hrVac/{id} {
+      allow read: if hrUp() && (hrC(resource.data.school));
+      allow create: if hrUp() && (hrTop() || isPrincipalOf(request.resource.data.school));
+      allow update: if hrUp() && (hrTop() || (isPrincipalOf(resource.data.school) && request.resource.data.school == resource.data.school));
+      allow delete: if hrUp() && (isSA());
+    }
+    match /hrInt/{id} {
+      allow read: if hrUp() && (hrC(resource.data.school));
+      allow create: if hrUp() && (hrTop() || isPrincipalOf(request.resource.data.school));
+      allow update: if hrUp() && (hrTop() || isPrincipalOf(resource.data.school));
+      allow delete: if hrUp() && (isSA());
+    }
+    match /hrAssess/{id} {
+      allow read: if hrUp() && (hrTop() || ((isPrincipalOf(resource.data.school) || isCoordOf(resource.data.school)) && resource.data.get('conf', false) == false)
+                  || (request.auth != null && resource.data.get('staffUid', '') == request.auth.uid && resource.data.get('vis', false) == true));
+      allow create: if hrUp() && ((hrTop() || isPrincipalOf(request.resource.data.school) || isCoordOf(request.resource.data.school)) && request.resource.data.by == request.auth.uid
+                    && (request.resource.data.get('conf', false) == false || hrTop()));
+      allow update: if hrUp() && (hrTop() || (request.auth != null && resource.data.by == request.auth.uid && request.resource.data.school == resource.data.school && request.resource.data.get('conf', false) == false)
+                    || (request.auth != null && resource.data.get('staffUid', '') == request.auth.uid && resource.data.get('vis', false) == true && onlyChanges(['resp','respAt'])));
+      allow delete: if hrUp() && (isSA());
+    }
+    match /hrCases/{id} {
+      allow read: if hrUp() && (hrP(resource.data.school));
+      allow create: if hrUp() && ((hrTop() || isPrincipalOf(request.resource.data.school)) && request.resource.data.by == request.auth.uid);
+      allow update: if hrUp() && (hrTop() || (isPrincipalOf(resource.data.school) && resource.data.chain[resource.data.stage] == 'principal' && onlyChanges(['status','stage','updMs'])));
+      allow delete: if hrUp() && (isSA());
+    }
+    // remarks are kept for ever exactly as written: nobody edits or deletes them
+    match /hrRemarks/{id} {
+      allow read: if hrUp() && (hrTop() || (hrP(resource.data.school) && resource.data.get('conf', false) == false));
+      allow create: if hrUp() && (hrP(request.resource.data.school) && request.resource.data.by == request.auth.uid && (request.resource.data.get('conf', false) == false || hrTop()));
+      allow update, delete: if hrUp() && (false);
+    }
+    match /hrReq/{id} {
+      allow read: if hrUp() && (hrC(resource.data.school) || (request.auth != null && resource.data.uid == request.auth.uid));
+      allow create: if hrUp() && (request.auth != null && !isAnon() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'Pending'
+                    && get(/databases/$(db)/documents/staff/$(request.resource.data.staffId)).data.get('uid', '') == request.auth.uid);
+      allow update: if hrUp() && (hrC(resource.data.school));
+      allow delete: if hrUp() && (isSA());
+    }
+    match /hrDoc/{id} {
+      allow read: if hrUp() && (hrC(resource.data.school) || hrIn(resource.data.get('schools', [])) || (request.auth != null && resource.data.get('uid', '') == request.auth.uid));
+      allow create: if hrUp() && (request.resource.data.by == request.auth.uid && (hrC(request.resource.data.school) || hrIn(request.resource.data.get('schools', []))
+                    || (request.auth != null && !isAnon() && request.resource.data.get('uid', '') == request.auth.uid)));
+      allow update, delete: if hrUp() && (hrTop());
+    }
+    match /hrBlob/{id} {
+      allow read: if hrUp() && (hrC(resource.data.school) || hrIn(resource.data.get('schools', [])) || (request.auth != null && resource.data.get('uid', '') == request.auth.uid));
+      allow create: if hrUp() && (hrC(request.resource.data.school) || hrIn(request.resource.data.get('schools', []))
+                    || (request.auth != null && !isAnon() && request.resource.data.get('uid', '') == request.auth.uid));
+      allow update, delete: if hrUp() && (hrTop());
+    }
+    // v2.1 — public application page (anonymous sign-in, only while the Super Admin keeps it open), training, KPIs, ACRs
+    // v5.2 — open while posts are advertised (on) or while the waiting pool is open (pool; open unless switched off)
+    function pubOpen()       { return get(/databases/$(db)/documents/pub/apply).data.get('on', false) == true
+                                 || get(/databases/$(db)/documents/pub/apply).data.get('pool', true) == true; }
+    match /pub/{id} { allow read: if true; allow write: if isSA() || (id == 'apply' && hrTop()); }
+    match /hrPublic/{id} {
+      allow create: if request.auth != null && pubOpen() && request.resource.data.state == 'new' && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['name','father','gender','phone','email','cnic','city','expYears','subjects','classes','prof','current','quals','prefPosts','schools','consent','cvName','cvMime','parts','state','uid','atMs','dob','formName','formMime','fparts','formOnly','vacId','vacIds','ref'])
+                    && request.resource.data.name is string && request.resource.data.name.size() < 120 && request.resource.data.schools.size() <= 10;
+      allow read: if hrUp() && (hrTop() || hrIn(resource.data.schools));
+      allow update: if hrUp() && (hrTop() || hrIn(resource.data.schools));
+      allow delete: if hrUp() && (isSA());
+    }
+    match /hrPubBlob/{id} {
+      allow create: if request.auth != null && pubOpen() && request.resource.data.uid == request.auth.uid && request.resource.data.data is string && request.resource.data.data.size() <= 700000
+                    && request.resource.data.keys().hasOnly(['pub','k','f','data','schools','uid']);
+      allow read: if hrUp() && (hrTop() || hrIn(resource.data.schools));
+      allow delete: if hrUp() && (isSA());
+    }
+    match /hrTrain/{id} {
+      allow read: if hrUp() && (hrTop() || (active() && me().role in ['principal','clerk'] && !sectionHead()) || isCoordOf(me().school));
+      allow create, update: if hrUp() && (hrTop() || isPrincipalOf(request.resource.data.school));
+      allow delete: if hrUp() && (hrTop());
+    }
+    match /hrKpi/{id} {
+      allow read: if hrUp() && (hrP(resource.data.school) || (request.auth != null && resource.data.get('staffUid', '') == request.auth.uid));
+      allow write: if hrUp() && (hrTop() || isPrincipalOf(request.resource.data.school));
+    }
+    match /hrAcr/{id} {
+      allow read: if hrUp() && (hrTop() || isPrincipalOf(resource.data.school)
+                  || (request.auth != null && resource.data.get('staffUid', '') == request.auth.uid && (resource.data.stage == 'self' || resource.data.get('release', false) == true)));
+      allow create: if hrUp() && (hrTop() || isPrincipalOf(request.resource.data.school));
+      allow update: if hrUp() && (hrTop() || (isPrincipalOf(resource.data.school) && resource.data.stage in ['self','ro'] && request.resource.data.school == resource.data.school && request.resource.data.stage in ['self','ro','cso'])
+                    || (request.auth != null && resource.data.get('staffUid', '') == request.auth.uid && resource.data.stage == 'self' && request.resource.data.stage in ['self','ro'] && onlyChanges(['self','stage','updMs'])));
+      allow delete: if hrUp() && (isSA());
+    }
+    // v4.75 — School Portal preparation (each school's present rules and samples); staff list certifications (Staff Portal)
+    match /schoolSetup/{code} {
+      allow read: if active();
+      allow write: if isSA() || isHQ() || isPrincipalOf(code) || isClerkOf(code);
+    }
+    match /ssFile/{id} {
+      allow read: if active();
+      allow create: if isSA() || isHQ() || isPrincipalOf(request.resource.data.school) || isClerkOf(request.resource.data.school);
+      allow delete: if isSA();
+    }
+    match /staffCert/{id} {
+      allow read: if staffUp() && (hrTop() || isPrincipalOf(resource.data.school) || isClerkOf(resource.data.school));
+      allow create: if staffUp() && (isPrincipalOf(request.resource.data.school) && request.resource.data.by == request.auth.uid);
+      allow update, delete: if staffUp() && (isSA());
+    }
+    // ===== v5.0 — portals home, settings shared by portals, calendar, delegates, certification of strength, leave online, careers page =====
+    match /uprefs/{uid} {
+      allow read: if signedIn() && (uid == request.auth.uid || resource.data.uid == request.auth.uid);
+      allow write: if signedIn() && !isAnon() && uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+    }
+    match /cfgx/{id} { allow read: if active(); allow write: if isSA() || isHQ(); }
+    function dg(s)           { return get(/databases/$(db)/documents/deleg/$(s + '_' + request.auth.uid)).data; }
+    function delegOk(s, sc)  { return active() && exists(/databases/$(db)/documents/deleg/$(s + '_' + request.auth.uid)) && dg(s).status == 'approved' && sc in dg(s).get('scopes', []); }
+    match /calEv/{id} {
+      allow read: if active();
+      allow create: if isSA() || isHQ()
+                    || ((isPrincipalOf(request.resource.data.school) || delegOk(request.resource.data.school, 'cal'))
+                        && request.resource.data.status == 'pending' && request.resource.data.by == request.auth.uid);
+      allow update: if isSA() || isHQ()
+                    || (active() && resource.data.by == request.auth.uid && resource.data.status != 'approved'
+                        && request.resource.data.status == 'pending' && request.resource.data.school == resource.data.school && request.resource.data.by == request.auth.uid);
+      allow delete: if isSA() || isHQ() || (active() && resource.data.by == request.auth.uid && resource.data.status != 'approved');
+    }
+    match /deleg/{id} {
+      allow read: if active();
+      allow create: if isSA() || isHQ()
+                    || (isPrincipalOf(request.resource.data.school) && id == request.resource.data.school + '_' + request.resource.data.uid
+                        && request.resource.data.status == 'pending' && request.resource.data.by == request.auth.uid);
+      allow update: if isSA() || isHQ()
+                    || (isPrincipalOf(resource.data.school) && request.resource.data.school == resource.data.school && request.resource.data.uid == resource.data.uid
+                        && ((request.resource.data.status == 'pending' && request.resource.data.by == request.auth.uid)
+                            || (request.resource.data.status == 'ended' && onlyChanges(['status','endBy','endMs']))));
+      allow delete: if isSA();
+    }
+    match /strCert/{id} {
+      allow read: if isSA() || isHQ() || (active() && me().role == 'viewer') || isPrincipalOf(resource.data.school) || (active() && resource.data.by == request.auth.uid);
+      allow create: if active() && request.resource.data.by == request.auth.uid
+                    && ((request.resource.data.kind == 'school' && isPrincipalOf(request.resource.data.school))
+                        || (request.resource.data.kind == 'class' && isTeacherOf(request.resource.data.school, request.resource.data.cl, request.resource.data.sec)));
+      allow update, delete: if isSA();
+    }
+    match /leaveReq/{id} {
+      allow read: if staffUp() && (hrTop() || hrC(resource.data.school) || (request.auth != null && resource.data.uid == request.auth.uid));
+      allow create: if staffUp() && request.auth != null && !isAnon() && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.status == 'Pending' && request.resource.data.stage == 'principal'
+                    && get(/databases/$(db)/documents/staff/$(request.resource.data.staffId)).data.get('uid', '') == request.auth.uid
+                    && get(/databases/$(db)/documents/staff/$(request.resource.data.staffId)).data.school == request.resource.data.school;
+      allow update: if staffUp() && (hrTop() || (isPrincipalOf(resource.data.school) && request.resource.data.school == resource.data.school));
+      allow delete: if isSA();
+    }
+    // careers page: visitors per day (anyone may add one), and the status an applicant checks with his reference
+    match /pubStat/{day} {
+      allow read: if hrTop();
+      allow create: if request.auth != null && request.resource.data.keys().hasOnly(['day','v','a']) && request.resource.data.day == day
+                    && request.resource.data.get('v', 0) <= 1 && request.resource.data.get('a', 0) <= 1;
+      allow update: if request.auth != null && request.resource.data.keys().hasOnly(['day','v','a']) && request.resource.data.day == resource.data.day
+                    && ((request.resource.data.get('v', 0) == resource.data.get('v', 0) + 1 && request.resource.data.get('a', 0) == resource.data.get('a', 0))
+                        || (request.resource.data.get('a', 0) == resource.data.get('a', 0) + 1 && request.resource.data.get('v', 0) == resource.data.get('v', 0)));
+    }
+    match /hrPubStatus/{ref} {
+      allow get: if true;
+      allow list: if hrTop();
+      allow create: if (request.auth != null && pubOpen() && request.resource.data.keys().hasOnly(['status','msg','ck','schools','updMs'])
+                        && request.resource.data.status == 'Received — being checked' && request.resource.data.ck is string && request.resource.data.ck.size() == 64)   // v5.2 — ck = SHA-256 of the CNIC digits
+                    || hrTop() || hrIn(request.resource.data.get('schools', []));
+      allow update: if hrTop() || hrIn(resource.data.get('schools', []));
+      allow delete: if isSA();
+    }
+    match /guestPasses/{id} {
+      allow get: if signedIn();
+      allow list: if isSA();
+      allow create, delete: if isSA();
+      allow update: if isSA()
+        // joining: the guest's own record is made in the same write, and the count goes up by exactly one, within the limit
+        || (isAnon() && passOpen(id)
+            && !exists(/databases/$(db)/documents/guests/$(request.auth.uid))
+            && getAfter(/databases/$(db)/documents/guests/$(request.auth.uid)).data.pass == id
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n'])
+            && request.resource.data.n == resource.data.get('n', 0) + 1
+            && (resource.data.get('max', 0) == 0 || request.resource.data.n <= resource.data.get('max', 0)));
+    }
+    // One record per guest (per phone / computer): who, device, visits, minutes; keep / block is the Super Admin's
+    match /guests/{uid} {
+      allow read: if isSA() || (signedIn() && request.auth.uid == uid);
+      allow create: if isAnon() && request.auth.uid == uid && passOpen(request.resource.data.pass)
+        && request.resource.data.keys().hasOnly(['pass','name','phone','dev','ua','firstMs','lastMs','visits','mins'])
+        && request.resource.data.visits == 0 && request.resource.data.mins == 0
+        && getAfter(/databases/$(db)/documents/guestPasses/$(request.resource.data.pass)).data.get('n', 0)
+           == get(/databases/$(db)/documents/guestPasses/$(request.resource.data.pass)).data.get('n', 0) + 1;
+      allow update: if isSA()
+        || (isAnon() && request.auth.uid == uid && gOk()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMs','visits','mins','dev','ua']));
+      allow delete: if isSA();
+    }
+    match /signups/{uid} {
+      allow read: if isSA() || (request.auth != null && request.auth.uid == uid);
+      allow create: if request.auth != null && !isAnon() && request.auth.uid == uid && request.resource.data.status == 'pending'
+                    && !request.resource.data.keys().hasAny(['role','active','stuView','prevUids']);
+      allow update, delete: if isSA();
+    }
+    match /secrets/{id} {
+      allow read: if isStaff() || isRD() || isDA();
+      allow write: if isSA();
+    }
+
+    // Student photos (small JPEG), one per student.
+    match /photos/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school);
+      allow write: if isSA() || isHQ() || isClerkOf(request.resource.data.school);
+      allow delete: if isSA();
+    }
+
+    // Photo of a verified admission form, one per student.
+    match /forms/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school);
+      allow create: if isSA() || isHQ() || isClerk();
       allow update, delete: if isSA();
     }
 
-    // ---- everything else is denied ---------------------------------------
-    match /{document=**} { allow read, write: if false; }
+    // Finished academic sessions, kept so any past date can still be viewed.
+    match /sessions/{id} {
+      allow read: if active();
+      allow write: if isSA();
+    }
+
+    // Named applicants (the typed class-wise waiting counts live in strength/{school}.w).
+    match /waiting/{id} {
+      allow read: if isSA() || isHQ() || isStuViewer() || (active() && me().role == 'viewer') || gNames('strength') || isClerkOf(resource.data.school) || isPrincipalOf(resource.data.school);
+      allow create: if isSA() || isHQ() || isClerkOf(request.resource.data.school);
+      allow update: if isSA() || isHQ()
+        || isClerkOf(resource.data.school)
+        || (isPrincipalOf(resource.data.school) && onlyChanges(['schRemarks','status','admsn','marks','offerAt','offerBy','updatedAt','updatedBy']))
+        || (isHQ() && onlyChanges(['dqRemarks','marks','status','updatedAt','updatedBy']));
+      allow delete: if false;
+    }
   }
 }

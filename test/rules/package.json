@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "pretest": "cp ../../firestore.rules ./firestore.rules",
-    "test": "firebase emulators:exec --only firestore --project demo-sp \"node rules.test.mjs\""
+    "test": "firebase emulators:exec --only firestore --project demo-sp \"node rules.test.mjs && GCLOUD_PROJECT=demo-sp node ../../functions/test/emulator.cjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^3",
