@@ -261,6 +261,17 @@ await te.withSecurityRulesDisabled(async ctx=>{await upd(ctx.firestore(),'settin
 await deny('restore window cannot overwrite server-owned records',()=>upd(sa,'opsContacts','hist1',{email:'other@example.com'}));
 await te.withSecurityRulesDisabled(async ctx=>{await upd(ctx.firestore(),'settings','app',{restoreOpenUntil:0});});
 
+// v6.4.2 protected disciplinary and certificate data, including during restore.
+await te.withSecurityRulesDisabled(async ctx=>{const db=ctx.firestore();await put(db,'students','v642-exp',student);await put(db,'opsDiscipline','v642',{school:'CEDAR',studentId:'v642-exp',events:[]});await put(db,'opsSLC','v642',{school:'CEDAR',number:'SLC/CEDAR/2026/00001'});});
+await deny('clerk cannot directly expel a pupil',()=>upd(source,'students','v642-exp',{status:'Expelled'}));
+await deny('clerk cannot create pre-expelled record',()=>put(source,'students','v642-exp2',{...student,status:'Expelled'}));
+await allow('DQ may approve pupil expulsion',()=>upd(hq,'students','v642-exp',{status:'Expelled'}));
+await deny('clerk cannot directly reinstate an expelled pupil',()=>upd(source,'students','v642-exp',{status:'On roll'}));
+await deny('clerk cannot read raw discipline history',()=>read(source,'opsDiscipline','v642'));
+await allow('SA may back up discipline record',()=>read(sa,'opsDiscipline','v642'));
+await deny('SA cannot directly overwrite discipline history',()=>upd(sa,'opsDiscipline','v642',{events:[{kind:'suspend'}]}));
+await deny('SA cannot directly overwrite certificate',()=>upd(sa,'opsSLC','v642',{number:'forged'}));
+await deny('clerk cannot directly write certificate sequence',()=>put(source,'opsSLCSeq','v642',{next:1}));
 }finally{await te.cleanup();}
 console.log('RESULT:',pass,'passed,',fail,'failed');
 process.exit(fail?1:0);

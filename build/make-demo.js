@@ -146,6 +146,17 @@ for (const s of SEED) {
   }
 }
 
+// Synthetic former records and one suspension per campus. Off-roll examples do not
+// alter the seeded current strength; suspension leaves the existing pupil on roll.
+const DISCIPLINE={},SLC={};
+const today=new Date().toISOString().slice(0,10);
+for(const sc of SEED){const sample=STUDENTS.find(r=>r.school===sc.code);if(!sample)continue;
+  DISCIPLINE[sample.id]={studentId:sample.id,school:sc.code,events:[{id:"demo-susp-"+sc.code,kind:"suspend",date:today,reason:"Sample disciplinary record",plannedReturn:"",byName:"Demo Head Office"}]};
+  for(const status of ["Left","Passed out","Expelled","Transferred out"]){const id="former-"+sc.code+"-"+(++adm),r={...sample,id,admNo:"A"+adm,name:person(),status,leftDate:today,leftReason:status==="Transferred out"?"Historical transfer — destination not verified":"Sample "+status.toLowerCase()+" record"};STUDENTS.push(r);
+    if(status==="Left"){const cid="demo-slc-"+sc.code;SLC[cid]={id:cid,number:"DEMO-SLC/"+sc.code+"/"+today.slice(0,4)+"/00001",school:sc.code,schoolName:sc.name||sc.code,studentId:id,name:r.name,father:r.father,adm:r.admNo,cl:r.cl,sec:r.sec,admDate:r.admDate,leftDate:today,status,issuedDate:today,issuedByName:"Demo Head Office"};}
+  }
+}
+
 // ---- injected trial-lock + config (runs inside the app's own script) --------
 const trialBlock = `
 /* ===== APEIs shareable build: trial lock (baked-in date + online off-switch) ===== */
@@ -289,7 +300,7 @@ html = html.replace(/st\.users\["t-jm"\]=\{[^;]*\};/,
 const schoolLoop = "for (const sc of buildSeed()){ const w=sc._w; delete sc._w; st.schools[sc.code]=sc; st.strength[sc.code]={d:{},w,c:{}}; }";
 must(schoolLoop,
   schoolLoop + "\n    const _STU = " + JSON.stringify(STUDENTS) + ";\n" +
-  "    for(const r of _STU){ st.students[r.id]=r; (st.stuIdx[r.school] ||= {i:{}}); st.stuIdx[r.school].i[r.id]=idxArr(r); }",
+  "    for(const r of _STU){ st.students[r.id]=r; (st.stuIdx[r.school] ||= {i:{}}); st.stuIdx[r.school].i[r.id]=idxArr(r); }\n    st.opsDiscipline="+JSON.stringify(DISCIPLINE)+"; st.opsSLC="+JSON.stringify(SLC)+";",
   "schools loop (student seed)");
 
 // 4) view-only + ribbon, just before the Fire object

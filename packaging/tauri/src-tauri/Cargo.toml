@@ -1,6 +1,6 @@
 [package]
 name = "strength-portal"
-version = "6.4.1"
+version = "6.4.2"
 description = "Strength Portal"
 edition = "2021"
 
@@ -13,5 +13,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

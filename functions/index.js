@@ -7,6 +7,7 @@ const {onDocumentWritten}=require("firebase-functions/v2/firestore");
 const {defineSecret,defineString}=require("firebase-functions/params");
 const {v1}=require("@google-cloud/firestore");
 
+const Former=require("./former-model");
 const C=require("./core"),{feeModel}=require("./fee-model"),{billRefs}=require("./bill-reference");
 initializeApp();const db=getFirestore();const REGION="us-central1", zone="Asia/Karachi";
 const deliveryConfig=defineSecret("SP_DELIVERY_CONFIG"), portalUrl=defineString("SP_PARENT_PORTAL_URL",{default:""}), backupBucket=defineString("SP_BACKUP_BUCKET",{default:""});
@@ -112,11 +113,65 @@ async function bankReview(s,ym){
 }
 async function queueBill(i,s){if(i.refsConfirmed!==true||!await bankRegistered(i))return 0;return enqueue("bill:"+i.id+":"+i.revision,s,"bill",{invoiceId:i.id,revision:i.revision});}
 async function queueReminder(i,s,ops,at){if(i.refsConfirmed!==true||!await bankRegistered(i)||i.cancelled||!C.dayOK(i.due)||at<C.addDays(i.due,ops.reminderAfter))return 0;const elapsed=Math.floor((Date.parse(at)-Date.parse(C.addDays(i.due,ops.reminderAfter)))/864e5),slot=Math.floor(elapsed/ops.reminderRepeat);if(slot>=ops.maxReminders)return 0;const confirmed=await doc("opsBalances",i.id);if(i.issuedAt<ops.reminderStartMs&&(!confirmed||confirmed.atMs<ops.reminderStartMs))return 0;const p=await eq("feePay","stuId",s.id),bal=C.balance(i,p,confirmed);if(!bal.known||bal.outstanding<=0||(!ops.ledgerComplete&&bal.basis!=="confirmed"))return 0;return enqueue("reminder:"+i.id+":"+i.revision+":"+slot,s,"reminder",{invoiceId:i.id,revision:i.revision,slot});}
+// Former records, disciplinary history and signed-off SLCs are restricted to whole-school staff.
+const disciplineId=(s,id)=>C.hash("discipline",s,id);
+async function formerData(u,d){
+ const school=d.school==="ALL"?"ALL":validId(d.school);assert(school==="ALL"?C.top(u):C.finance(u,school),"permission-denied","Former records are limited to your assigned school.");
+ const from=d.from,to=d.to;assert(C.dayOK(from)&&C.dayOK(to)&&from<=to&&to<=C.localDay()&&Date.parse(to)-Date.parse(from)<=367*864e5,"invalid-argument","Select a valid period of up to one year.");
+ const fetch=n=>school==="ALL"?all(n):eq(n,"school",school);
+ const [students,transactions,discipline,certificates,settings,schools]=await Promise.all([fetch("students"),fetch("transactions"),fetch("opsDiscipline"),fetch("opsSLC"),appSettings(),all("schools")]);
+ return Former.formerRegister({students,transactions,discipline,certificates,settings,schoolCodes:schools.map(s=>s.id),from,to});
+}
+async function disciplineAction(u,d){
+ const s=await pupilFor(u,d.studentId);assert(C.finance(u,s.school),"permission-denied","Not assigned to your school.");
+ const target=ref("opsDiscipline",disciplineId(s.school,s.id));
+ const [mv,settings,schools]=await Promise.all([eq("transactions","studentId",s.id),appSettings(),all("schools")]);
+ const codes=new Set(schools.map(x=>x.id)),exits=mv.filter(t=>t.status==="ok"&&Former.movementKind(t,settings,codes));
+ const active=last=>last?.kind==="suspend"&&!exits.some(t=>Former.movementDay(t)>=last.date);
+
+ if(d.action==="disciplineInfo"){const r=await doc("opsDiscipline",target.id);return {events:r?.events||[],active:active(r?.events?.at(-1)),onRoll:s.status==="On roll",school:s.school};}
+ assert(C.top(u),"permission-denied","Only DQ or Super Admin may record or end a disciplinary suspension.");
+ const kind=d.kind,date=d.date,reason=safeText(d.reason,500),ret=safeText(d.plannedReturn,10);
+ assert(["suspend","reinstate"].includes(kind)&&C.dayOK(date)&&date<=C.localDay()&&reason&&(!ret||kind==="suspend"&&C.dayOK(ret)&&ret>=date),"invalid-argument","Enter a valid date, reason and optional planned return.");
+ await db.runTransaction(async tx=>{
+  const [sr,dr]=await Promise.all([tx.get(ref("students",s.id)),tx.get(target)]);const pupil=sr.data(),r=dr.exists?dr.data():{studentId:s.id,school:s.school,events:[]},events=r.events||[],last=events.at(-1);
+  assert(pupil?.school===s.school&&pupil.status==="On roll","failed-precondition","Suspension applies to an on-roll pupil only; use approved withdrawal for expulsion.");
+  assert(!last||date>=last.date,"failed-precondition","The date precedes an existing event.");
+  assert(kind==="suspend"?!active(last):active(last),"failed-precondition",kind==="suspend"?"This pupil is already suspended.":"There is no open suspension.");
+  assert(events.length<500,"resource-exhausted","Disciplinary register limit reached. Contact administrator.");
+  const e={id:C.hash("discipline-event",s.id,now(),events.length),kind,date,reason,plannedReturn:kind==="suspend"?ret:"",name:pupil.name||"",adm:pupil.admNo||"",cl:pupil.cl||"",sec:pupil.sec||"",by:u.id,byName:u.name||u.role,atMs:now()};
+  tx.set(target,{studentId:s.id,school:s.school,events:[...events,e]});
+ });
+ await writeAudit(u,kind==="suspend"?"Student suspended (remains on roll)":"Student reinstated",s.id);
+ return {saved:true};
+}
+async function issueSLC(u,d){
+ const s=await pupilFor(u,d.studentId);assert(C.top(u),"permission-denied","Only DQ or Super Admin may issue a leaving certificate.");
+ const [moves,settings,schools,school]=await Promise.all([eq("transactions","studentId",s.id),appSettings(),all("schools"),doc("schools",s.school)]);
+ const codes=new Set(schools.map(x=>x.id));
+ const status=Former.studentStatus(s,moves.filter(t=>t.status==="ok").map(t=>({...t,_kind:Former.movementKind(t,settings,codes)})),codes,null);
+ assert(Former.permanent(status)&&C.dayOK(s.leftDate)&&s.leftDate<=C.localDay()&&(!C.dayOK(s.admDate)||s.leftDate>=s.admDate)&&s.admNo&&s.name,"failed-precondition","A leaving certificate requires a recorded permanent exit, admission number and verified leaving date. Internal transfers and suspensions do not qualify.");
+ assert(d.confirmed===true,"failed-precondition","Confirm the school record and authorization first.");
+ const key=C.hash("slc",s.school,s.id,s.leftDate),target=ref("opsSLC",key),year=C.localDay().slice(0,4),seq=ref("opsSLCSeq",C.hash(s.school,year));
+ const cert=await db.runTransaction(async tx=>{
+  const [p,old,q]=await Promise.all([tx.get(ref("students",s.id)),tx.get(target),tx.get(seq)]);const pupil=p.data();
+  assert(pupil?.school===s.school&&pupil.status===s.status&&pupil.leftDate===s.leftDate&&pupil.name===s.name&&pupil.admNo===s.admNo,"failed-precondition","Student record changed. Review again.");
+  if(old.exists)return {...old.data(),id:old.id};
+  const n=(q.data()?.next||0)+1,number="SLC/"+s.school+"/"+year+"/"+String(n).padStart(5,"0");
+  const c={id:key,number,school:s.school,schoolName:school?.name||s.school,studentId:s.id,name:s.name,father:s.father||"",adm:s.admNo,cl:s.cl||"",sec:s.sec||"",admDate:s.admDate||"",leftDate:s.leftDate,status,issuedDate:C.localDay(),issuedBy:u.id,issuedByName:u.name||u.role,atMs:now()};
+  tx.set(seq,{school:s.school,year,next:n});tx.create(target,c);return c;
+ });
+ await writeAudit(u,"School leaving certificate issued / retrieved",cert.number);
+ return cert;
+}
 // Commands are server-authorised; no client can write contacts, delivery, invoices, balances, reports or notices directly.
 exports.spOperations=onCall(callableOpts,async req=>{const u=await staff(req),d=req.data||{},a=d.action;
  if(a==="config"){assert(u.role==="superadmin","permission-denied","Super Admin only.");return {settings:await getOps(),portal:portalUrl.value(),bucketConfigured:!!backupBucket.value()};}
  if(a==="saveConfig"){assert(u.role==="superadmin","permission-denied","Super Admin only.");const old=await getOps(),next=C.config(d.settings);assert(!next.autoIssue||next.drafts,"invalid-argument","Enable drafts before automatic issuing.");await ref("opsSettings","main").set({...next,billStartMs:next.billSend&&!old.billSend||next.delivery&&!old.delivery?now():old.billStartMs,absenceStartDay:next.absence&&!old.absence?C.localDay():old.absenceStartDay,deliveryStartMs:next.delivery&&!old.delivery?now():old.deliveryStartMs,reminderStartMs:next.reminders&&!old.reminders?now():old.reminderStartMs,by:u.id,updatedAt:now()});await writeAudit(u,"Operations configuration changed","Scheduled settings");return next;}
  if(a==="contact")return changeContact(u,d);
+ if(a==="formerRegister")return formerData(u,d);
+ if(a==="disciplineInfo"||a==="disciplineSave")return disciplineAction(u,d);
+ if(a==="issueSLC")return issueSLC(u,d);
  if(a==="profile"){const s=await pupilFor(u,d.studentId);return studentView(s,"staff",C.finance(u,s.school),C.manage(u,s.school));}
  if(a==="pdf"){const s=await pupilFor(u,d.studentId);assert(C.finance(u,s.school),"permission-denied","Fee access not granted.");const i=await doc("opsInvoices",validId(d.invoiceId));assert(i&&i.studentId===s.id&&await liveInvoice(i),"not-found","Bill not available.");return {name:"Fee-"+i.ym+".pdf",base64:(await pdfBuffer({...i,bankRegistered:await bankRegistered(i)})).toString("base64")};}
  if(a==="backupRuns"){assert(u.role==="superadmin","permission-denied","Super Admin only.");return (await all("opsBackupRuns")).sort((a,b)=>b.atMs-a.atMs).slice(0,40);}

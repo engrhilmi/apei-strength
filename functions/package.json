@@ -1,6 +1,6 @@
 {
   "name": "strength-portal-operations",
-  "version": "6.4.1",
+  "version": "6.4.2",
   "private": true,
   "main": "index.js",
   "engines": {

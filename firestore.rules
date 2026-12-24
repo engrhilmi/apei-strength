@@ -153,6 +153,7 @@ service cloud.firestore {
       allow create: if (isSA() || isHQ() || isClerkOf(request.resource.data.school))
         && request.resource.data.by == request.auth.uid
         && request.resource.data.status in ['ok','pending']
+        && (request.resource.data.get('exitKind','') != 'Expelled' || request.resource.data.status == 'pending' || isSA() || isHQ())
         && request.resource.data.at == request.time
         && (!linkedMove(request.resource.data) || linkedTxCreate(id, request.resource.data));
       // DQ Office: approve / reject / void; a clerk may cancel his own entry while it waits for approval
@@ -163,6 +164,7 @@ service cloud.firestore {
         || (isClerkOf(resource.data.school) && resource.data.status == 'returned' && resource.data.by == request.auth.uid
             && request.resource.data.status == 'pending' && onlyChanges(['status','resentAt']))
         || (isClerkOf(resource.data.school)
+            && resource.data.get('exitKind','') != 'Expelled'
             && request.resource.data.status == 'void'
             && onlyChanges(['status','voidBy','voidAt','voidReason'])
             && (
@@ -273,9 +275,9 @@ service cloud.firestore {
     // Clerks write their own school only; HQ / DQ Office may correct any record; only Super Admin deletes.
     match /students/{id} {
       allow read: if studentRead(resource.data);
-      allow create: if isSA() || isHQ() || isClerkOf(request.resource.data.school);
+      allow create: if isSA() || isHQ() || (isClerkOf(request.resource.data.school) && request.resource.data.get('status','On roll') != 'Expelled');
       allow update: if isSA() || isHQ() || (isClerkOf(resource.data.school) && request.resource.data.school == resource.data.school
-                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ver']))   // only DQ / Super Admin verify
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ver']) && ((request.resource.data.get('status','') != 'Expelled' && resource.data.get('status','') != 'Expelled') || request.resource.data.get('status','') == resource.data.get('status','')))   // only DQ / Super Admin verify
                     || (isPrincipalOf(resource.data.school) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['flags','flag','flagHist','updatedAt','updatedBy']));   // a principal may only flag records
       // moving a record to Trash (Super Admin or HQ): the copy must be written to trash in the same batch
       allow delete: if isSA() || (isHQ() && existsAfter(/databases/$(db)/documents/trash/$(id)));
@@ -645,6 +647,9 @@ service cloud.firestore {
     }
     // v6.4: operations documents are server-owned. Parent access is via
     // verified-email callable only; never read raw pupil or fee collections.
+    match /opsDiscipline/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsSLC/{id} { allow read: if isSA(); allow write: if false; }
+    match /opsSLCSeq/{id} { allow read: if isSA(); allow write: if false; }
     match /opsSettings/{id} { allow read: if isSA(); allow write: if false; }
     match /opsContacts/{id} { allow read: if isSA(); allow write: if false; }
     match /opsInvoices/{id} { allow read: if isSA(); allow write: if false; }
