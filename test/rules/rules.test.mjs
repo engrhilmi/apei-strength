@@ -1,5 +1,5 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, collection, getDoc, getDocs, query, where, setDoc, updateDoc, deleteDoc, deleteField, increment, serverTimestamp, writeBatch, runTransaction, FieldPath } from 'firebase/firestore';
+import { doc, collection, getDoc, getDocs, query, where, setDoc, updateDoc, deleteDoc, deleteField, increment, arrayUnion, serverTimestamp, writeBatch, runTransaction, FieldPath } from 'firebase/firestore';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const te = await initializeTestEnvironment({projectId:'demo-sp',firestore:{rules:readFileSync('firestore.rules','utf8'),host:'127.0.0.1',port:8080}});
@@ -172,11 +172,72 @@ await deny('teacher cannot route flag as another school',()=>put(teacher,'msgs',
 await allow('DQ sees flag without mailAll',()=>getDocs(query(collection(hq,'msgs'),where('flag','==',true))));
 await allow('concerned clerk sees own flag',()=>getDocs(query(collection(source,'msgs'),where('flag','==',true),where('flagSchool','==','CEDAR'))));
 await deny('other clerk cannot read flag',()=>read(receiver,'msgs','flag'));
-const resolved={status:'addressed',resolvedBy:'source',resolvedAtMs:Date.now(),lastBy:'source',addrBy:'Source',posts:[{text:'Resolved'}]};
-await deny('teacher cannot resolve flag',()=>upd(teacher,'msgs','flag',{...resolved,resolvedBy:'teacher',lastBy:'teacher'}));
-await deny('unrelated clerk cannot resolve flag',()=>upd(receiver,'msgs','flag',{...resolved,resolvedBy:'receiver',lastBy:'receiver'}));
-await allow('concerned clerk resolves flag',()=>upd(source,'msgs','flag',resolved));
-await allow('DQ reopens flag',()=>upd(hq,'msgs','flag',{...resolved,status:'open',resolvedBy:'hq',lastBy:'hq'}));
+
+const flagChange=(uid,status)=>{
+  const atMs=Date.now();
+  const post={
+    id:'flag-'+uid+'-'+status,
+    by:uid,
+    byName:uid,
+    kind:'sys',
+    text:status==='addressed'
+      ?'Resolved: checked':'Reopened: needs review',
+    atMs
+  };
+  return {
+    status,
+    resolvedBy:uid,
+    resolvedAtMs:atMs,
+    lastBy:uid,
+    lastMs:atMs,
+    addrBy:uid,
+    posts:arrayUnion(post),
+    ['readBy.'+uid]:atMs
+  };
+};
+
+await deny('teacher cannot resolve flag',()=>
+  upd(teacher,'msgs','flag',flagChange('teacher','addressed')));
+
+await deny('unrelated clerk cannot resolve flag',()=>
+  upd(receiver,'msgs','flag',flagChange('receiver','addressed')));
+
+await deny('concerned clerk cannot erase previous flag posts',()=>
+  upd(source,'msgs','flag',{
+    ...flagChange('source','addressed'),
+    posts:[{by:'source',text:'Replaced history'}]
+  }));
+
+await deny('concerned clerk cannot forge flag post author',()=>
+  upd(source,'msgs','flag',{
+    ...flagChange('source','addressed'),
+    posts:arrayUnion({by:'teacher',text:'Forged resolution'})
+  }));
+
+await allow('concerned clerk resolves flag',()=>
+  upd(source,'msgs','flag',flagChange('source','addressed')));
+
+await check('resolution preserves original post and appends clerk audit',async()=>{
+  const d=(await read(source,'msgs','flag')).data();
+  assert.equal(d.status,'addressed');
+  assert.equal(d.resolvedBy,'source');
+  assert.equal(d.posts.length,flagged.posts.length+1);
+  assert.deepEqual(d.posts.slice(0,-1),flagged.posts);
+  assert.equal(d.posts.at(-1).by,'source');
+});
+
+await allow('DQ reopens flag',()=>
+  upd(hq,'msgs','flag',flagChange('hq','open')));
+
+await check('reopening retains original post and clerk resolution',async()=>{
+  const d=(await read(hq,'msgs','flag')).data();
+  assert.equal(d.status,'open');
+  assert.equal(d.resolvedBy,'hq');
+  assert.equal(d.posts.length,flagged.posts.length+2);
+  assert.deepEqual(d.posts.slice(0,-2),flagged.posts);
+  assert.equal(d.posts.at(-2).by,'source');
+  assert.equal(d.posts.at(-1).by,'hq');
+});
 const pic={threadId:'direct',by:'teacher',data:'data:image/jpeg;base64,AAAA',at:serverTimestamp()};
 await allow('sender attaches a bounded photo to conversation',()=>put(teacher,'msgPhotos','photo',pic));
 await allow('recipient views attached photo',()=>read(receiver,'msgPhotos','photo'));
