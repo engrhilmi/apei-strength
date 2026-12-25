@@ -17,18 +17,7 @@ Firebase — see **[docs/SYNC.md](docs/SYNC.md)**.
 
 **Latest clean builds (use these):**
 
-Windows is now a **lean Tauri build** (~2 MB installer / ~8 MB portable).
-
-| | Windows | Android |
-|---|---|---|
-| **Demo** (view-only, sample data, for advertising) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-34/Strength-Portal-Setup.exe) · [Portable](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-34/Strength-Portal-portable.exe) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/demo-build-34/Strength-Portal.apk) |
-| **Paid** (full Super Admin, obfuscated) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/full-build-35/Strength-Portal-Setup.exe) · [Portable](https://github.com/engrhilmi/apei-strength/releases/download/full-build-35/Strength-Portal-portable.exe) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/full-build-35/Strength-Portal.apk) |
-
-**Your personal copy** (real Firebase + APEIs crest icon, syncs with your web app — [why](docs/SYNC.md)):
-
-| | Windows | Android |
-|---|---|---|
-| **Own** (personal use) | [Installer](https://github.com/engrhilmi/apei-strength/releases/download/own-build-33/Strength-Portal-Setup.exe) · [Portable](https://github.com/engrhilmi/apei-strength/releases/download/own-build-33/Strength-Portal-portable.exe) | [APK](https://github.com/engrhilmi/apei-strength/releases/download/own-build-33/Strength-Portal.apk) |
+https://github.com/engrhilmi/apei-strength/releases#release-downloads-current
 
 - **Windows:** run `Strength-Portal-Setup.exe` to install, or `Strength-Portal-portable.exe` to run without installing.
 - **Android:** download the `.apk` **in the phone's browser** (not WhatsApp — it corrupts APKs), then allow “install from unknown sources”.
