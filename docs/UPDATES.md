@@ -1,135 +1,33 @@
-# Issuing updates to installed apps
+# Managed installed-app updates — v6.4.3
 
-Updating is safe: **all data lives in Firebase**, so updating or reinstalling any
-copy never loses anything. This covers how new *code* reaches each platform.
+## What users see
+- Standard signed native editions (own, demo, licensed paid) check their own channel at startup, on resuming the app and every 60 seconds while active. **Account menu → Check for updates** also checks on demand.
+- A published new version shows a mandatory full-screen installation prompt. One five-minute grace period lets users finish current work. Windows downloads and verifies the Tauri-signed installer and starts installation; Android downloads and SHA-256 checks the release APK and invokes the system installer. Android may first require allowing installs from Strength Portal, followed by the installation approval. Android verifies the installed package signing identity. Neither OS confirmation nor device security is bypassed.
+- An offline, closed or old application which lacks these updater commands cannot be remotely forced to update. First manually install the new signed updater-enabled installer on every legacy device. This cannot be retrofitted to an old EXE/APK. Do not uninstall a working app as a routine update; synchronise data and take backups first. Firebase data remains in the same project, but unsaved changes, local files, demo data and unsynchronised settings are not guaranteed across uninstall or reinstall.
+- All channels use the existing package/application identity for in-place upgrades. They are not separate co-installable apps on one device; never deliberately replace an own installation with a demo/paid build.
+- Web/PWA retains its service worker update path; the menu can request a refresh. The online release mechanism is for signed native installers, not the OTA experimental workflow.
 
-There are four mechanisms, from "works today, zero setup" to "fully automatic".
+## One-time signing configuration (if not already configured)
+In the EXISTING GitHub repo → Settings → Secrets and variables → Actions → New repository secret. Reuse existing keys: do not generate replacements if you have already released signed apps.
+- ANDROID_KEYSTORE_BASE64 (base64 of your existing keystore)
+- ANDROID_KEYSTORE_PASSWORD
+- ANDROID_KEY_ALIAS
+- ANDROID_KEY_PASSWORD
+- TAURI_UPDATER_PUBKEY (public key from your Tauri updater key pair)
+- TAURI_SIGNING_PRIVATE_KEY (contents of corresponding private key)
+- TAURI_SIGNING_PRIVATE_KEY_PASSWORD (if key is password-protected)
+- SP_PAID_LICENSE_SECRET (same stable paid licence-manager secret used by your licensed standard paid edition; use a dedicated value, never your Firebase or personal password). The paid licence gate is client-side and not tamper-proof.
 
----
+If you have never signed apps before, create and securely archive one Android keystore and one Tauri key pair. See [Android signing](https://developer.android.com/studio/publish/app-signing) and [Tauri updater](https://v2.tauri.app/plugin/updater/). An older debug APK signed with a different key cannot be updated in place: export/synchronise local data before replacing it. The Tauri signing key is an updater signature key, not a Windows Authenticode certificate; Windows may still show publisher/security warnings. If keys are missing, routine artifact builds may still create test binaries, but managed publication is blocked.
 
-## 0. Web app — already automatic ✅
-The app is a PWA with a service worker. Redeploy the web app and every web/PWA
-user gets the new version on next visit (with a *"newer version ready — reload"*
-prompt). Nothing to set up.
+## Automatic build and release
+1. Upload the contents of UPLOAD-TO-GITHUB to your existing repository (keep existing secrets, Firebase settings and user data). Publish the updated Firestore rules and deploy existing matching Functions where not already deployed.
+2. **Actions → Build all Strength Portal editions (Windows + Android)** runs automatically on source changes and creates six downloadable artifact ZIPs. It only builds/test-checks, and does **not** push a mandatory update. Open a green run, then Artifacts. This generates OWN, DEMO, FULL/paid EXE (installer and portable) and APK. The ordinary FULL artifact is the existing generic unlicensed/deferred buyer-configuration build; it does not contain the managed paid channel.
+3. To intentionally issue an enforced update, choose **Actions → Publish signed mandatory updates (all 3 editions) → Run workflow → main**. It checks secrets, runs regressions, builds all six signed artifacts, uploads immutable-version release assets and publishes edition-specific update manifests under the managed-own, managed-demo and managed-full releases. The publication workflow checks that the repo is public because native clients have no private GitHub tokens. Never make a repo containing confidential backups or real student data public to satisfy this requirement; use a deliberately public signed-distribution repo or adapt hosting before publishing.
+4. Users with the new standard signed apps will see the prompt on their next check. For later releases, increment the semver in Tauri config, Cargo, source display version, SW cache and Functions package; Android versionCode is calculated from semver. Run the managed workflow only after release readiness. Never reuse a published version.
+5. For paid distribution, first use the managed FULL build and the matching activation key. A buyer's own Firebase config stored on device is preserved during normal in-place upgrades. Baked customer Firebase, custom branding, custom licence secrets and other bespoke editions are deliberately not enrolled into the generic managed channel. They require separate release channels and matching configuration/keys. Managed DEMO is the standard 30-day multi-school evaluation; the expiry is generated by the existing demo builder, not a perpetual licensed release. Do not share your own live configuration with demo or paid users.
 
----
+Release assets are published to GitHub Releases; the native apps fetch the stable per-edition manifest directly over HTTPS. No release secret is sent from the client. The Android manifest includes edition, versionCode, APK URL and SHA-256. Tauri uses the edition-specific updater endpoint and verifies the updater signature.
 
-## 1. "Update available" banner (built in, cross-platform) ✅
-Every demo/paid build already checks your **`licenses.json`** (the kill-switch URL
-you pass as `kill_url`) on launch. If that file advertises a newer version, the app
-shows a dismissible **"A newer version (X) is available — Download update"** bar.
-
-**How to use it:** each build is stamped with a version = the GitHub **run number**.
-When you publish a newer build, edit your hosted `licenses.json` to add:
-
-```json
-{
-  "latest": 20,
-  "url": "https://github.com/engrhilmi/apei-strength/releases/latest",
-  "revoked": [],
-  "expires": {}
-}
-```
-
-- `latest` = the run number of the newest build (shown in the Actions run and the
-  release title, e.g. "build 20").
-- `url` = where to download it.
-
-Any installed copy whose own version is lower shows the banner and links there. No
-per-device work; you just update one JSON file. (The **own** build is unmodified so
-it has no banner — use the web app or OTA for your own devices.)
-
----
-
-## 2. Android: make updates actually install (release keystore) ⚠️ important
-By default the APK is **debug-signed**, and Android **refuses to update** an app
-when the new file's signature differs — buyers would see *"App not installed"*.
-To ship updatable Android apps, every build must be signed with **one stable
-keystore**.
-
-**One-time setup:**
-
-1. Create your keystore (keep this file safe forever — losing it means you can
-   never update the app again):
-   ```bash
-   keytool -genkey -v -keystore strength-portal.keystore -alias strengthportal \
-     -keyalg RSA -keysize 2048 -validity 10000
-   ```
-2. Base64-encode it:
-   ```bash
-   base64 -w0 strength-portal.keystore > keystore.b64    # macOS: base64 -i ...
-   ```
-3. In GitHub → repo **Settings → Secrets and variables → Actions**, add:
-   - `ANDROID_KEYSTORE_BASE64` = contents of `keystore.b64`
-   - `ANDROID_KEYSTORE_PASSWORD` = the store password you chose
-   - `ANDROID_KEY_ALIAS` = `strengthportal`
-   - `ANDROID_KEY_PASSWORD` = the key password you chose
-
-From then on, the build produces a **signed release APK** automatically; installing
-a newer one updates in place. (No secret = debug APK, fine for testing only.)
-
----
-
-## 3. Windows: Tauri auto-updater (optional, hands-off)
-The app can check for, download and install updates itself on launch.
-
-**One-time setup:**
-
-1. Generate an updater key pair:
-   ```bash
-   npm install -g @tauri-apps/cli@^2
-   tauri signer generate -w strength-portal.updater.key
-   ```
-   It prints a **public key** and writes a **private key** file (+ you set a
-   password). Keep the private key safe.
-2. Host an update manifest `latest.json` somewhere (e.g. a GitHub Pages page or any
-   static host) — format in the [Tauri docs](https://v2.tauri.app/plugin/updater/).
-3. Add to GitHub:
-   - Secret `TAURI_SIGNING_PRIVATE_KEY` = contents of the private key file
-   - Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` = its password
-   - Secret `TAURI_UPDATER_PUBKEY` = the public key
-   - Variable `TAURI_UPDATER_ENDPOINT` = the URL of your `latest.json`
-
-With those set, the Windows build turns the updater on, signs the installer, and
-attaches a `.sig` to the release; point your `latest.json` at the new installer +
-its signature. (Nothing set = a normal, non-updating build.)
-
----
-
-## 4. Android/iOS: Capgo OTA (optional, fully automatic, no reinstall)
-Because the whole app is web content, **Capgo** can push a new `index.html` to
-already-installed apps — they update silently on next launch, no new APK.
-
-**One-time setup:**
-
-1. Create a free account at [capgo.app](https://capgo.app) and get your **API
-   token**; register the app (id `com.strengthportal.app`).
-2. Add GitHub secret `CAPGO_TOKEN` = that token.
-3. In `packaging/capacitor/capacitor.config.json`, set
-   `plugins.CapacitorUpdater.autoUpdate` to `true` and rebuild/redistribute the APK
-   **once** (so installed apps know to pull OTA bundles).
-4. From then on, push updates any time with **Actions → "Push OTA update (Capgo)"**.
-   No token = the workflow does nothing.
-
-> Note: the Capgo plugin raises the Android minimum to **API 23 (Android 6.0, 2015)**,
-> which covers essentially all devices in use. The build also pins `androidx.work`
-> (a Capgo dependency) to the last release that compiles against Android SDK 34, the
-> version Capacitor 6 uses. Both are handled automatically in the build.
-
-> Best fit: the "buyer connects their own Firebase" model, where the app code is
-> identical for everyone. If you bake a different Firebase per buyer, OTA would push
-> one code base to all — keep baked-per-buyer copies on manual/keystore updates.
-
----
-
-## Which to use?
-
-| You want… | Use |
-|---|---|
-| Zero setup, people click to update | **#1 banner** (+ #0 for web) |
-| Android updates that install cleanly | **#2 keystore** (do this before selling) |
-| Windows updates with no manual download | **#3 Tauri updater** |
-| Silent, automatic phone updates | **#4 Capgo OTA** |
-
-Recommended order: **#2 keystore + #1 banner now**; add **#3/#4** when you want
-updates to be fully hands-off.
+## Verification limits (24 Dec 2026)
+New app source, packaging generators, workflow and regression tests are included. Native Windows/Android installers were not compiled or installed in this editing environment. Chromium executable and Firestore emulator runtime were absent here. The release workflow gates publication on browser tests, Functions tests, Firestore emulator tests, and successful native builds. No GitHub access, Actions execution, release publication, live Firebase writes or account changes were performed.

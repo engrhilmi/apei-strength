@@ -33,6 +33,24 @@ const lib = path.join(base, "src", "lib.rs");
 let l = fs.readFileSync(lib, "utf8");
 if (!l.includes("tauri_plugin_updater")) {
   l = l.replace(/tauri::Builder::default\(\)/, 'tauri::Builder::default()\n        .plugin(tauri_plugin_updater::Builder::new().build())');
+  l = l.replace('backup_clear_folder, backup_save]', 'backup_clear_folder, backup_save, sp_update_check, sp_update_install]');
+  l += `
+#[tauri::command]
+async fn sp_update_check(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app.updater().map_err(message)?;
+    let update = updater.check().await.map_err(message)?;
+    Ok(update.map(|u| u.version))
+}
+#[tauri::command]
+async fn sp_update_install(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app.updater().map_err(message)?;
+    let update = updater.check().await.map_err(message)?.ok_or("No newer update available")?;
+    update.download_and_install(|_, _| {}, || {}).await.map_err(message)?;
+    app.restart();
+}
+`;
   fs.writeFileSync(lib, l);
   console.log("lib.rs: registered updater plugin");
 }

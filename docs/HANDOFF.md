@@ -766,3 +766,20 @@ User requests customizable additional fee rows for student(s), class, section, s
 User: "However, there is **no dedicated former-students subtab** at present. I strongly recommend adding one. (Register) (Data check) (Former Students) (Trash) Do it. Former students, must also have suspended and expelled. implement all recommendations"
 Preceding requests: choose custom backup folder; why category re-verification in Setup/Backup; archive all students who left the school system. Prior recommendation: user-controlled folder/schedule/verified file/history; move category verification to Data check; former register, leaving certificates and monthly/annual withdrawal report.
 Implemented cumulative source as described in docs/FORMER-AND-BACKUP-V642.md. Suspended pupils are on roll until separately withdrawn; expulsion uses exact student and DQ-approved withdrawal. Internal transfers are not permanent withdrawals. Historical data retained; no live project access or reset. Server-owned collections protected; verified local backup includes them but browser restore excludes them. Native Windows commands require build and actual platform verification. Android may fall back to download and verify. Existing build workflow builds all three editions; no native binaries built or signed here.
+
+## v6.4.3 — user request and implementation (24 December 2026)
+
+Latest user messages:
+> why upload limit is max 3 photos, it should be more, as much as possible.
+> Then when we hover from any teacher, it might take the text, but, it should not prefil the msg body.
+> Student name, if we have to highlight in the box may be linkable.
+> How the updates work??? when people either installed exe or apk in their phones, how I will enforce new update to all the users? It should be pop up immediately and on clicking, it must install newest version.
+> where is the track and trace of conversation between people? There must be a sub tab in messages where I must see the conversation of anyone. and even put some filters for words to avoid any adult conversation.
+> while selecting To or CC recipients, search option must be enabled.
+> 1 major clarification. SA and DQ Office are not part of Regional Directorate... Rather part of Managing HQ. So change the tags accordingly. However, Keep SA zoomed out of anyone.
+> in Regional Directorate, we have RD, who is also Dir Academics & Trg, she is responsible for all the teachers, academics, their enrolment and trg etc. Then we have Dir Adm & Security. He is boss of all the clerks, and other ancillary staff... Both these directors have 1 deputy director each. So see, if there accounts are made accordingly or not. else make theirs.
+> on the main page, why it is only giving this for print. Instead I wanted a bird eye view report ...you know what I am talking about.
+> Why it is showing Qs mark in transfer in transit box?
+> also add check for updates option in drop down..... I think, if someone misses, he can do from there.
+
+See ADVANCEMENT-V643.md and UPDATES.md for implementation and decisions. No production access or account modifications. 13/13 transfer isolated tests, 4/4 new isolated checks, 16/16 Functions unit tests. Actual native builds, emulator and browser UI not verified in current environment (browser binary missing); CI added explicit tests and build/release gates. The source is the latest cumulative package, not a rewrite. Portable chat archive preserves all prior available material; older unavailable exact chat messages are not reconstructed as verbatim.

@@ -525,11 +525,12 @@ service cloud.firestore {
     function directoryValid(uid) {
       let p = directoryProfile(uid);
       let d = request.resource.data;
-      return d.keys().hasOnly(['name','role','school','wing','tcl','tsec','active'])
+      return d.keys().hasOnly(['name','role','school','wing','tcl','tsec','active','regionalPost'])
         && d.name == p.get('name','') && d.role == p.get('role','')
         && d.school == p.get('school','') && d.wing == p.get('wing','')
         && d.tcl == p.get('tcl','') && d.tsec == p.get('tsec','')
-        && d.active == p.get('active',false);
+        && d.active == p.get('active',false)
+        && (!('regionalPost' in d) || d.regionalPost == (p.get('role','') in ['superadmin','hq'] ? '' : (p.get('regionalPost','') != '' ? p.get('regionalPost','') : (p.get('hrRole','') in ['rd','da'] ? p.get('hrRole','') : ''))));
     }
     match /mailDirectory/{uid} {
       allow read: if active();
@@ -557,6 +558,17 @@ service cloud.firestore {
         && d.status == 'open' && d.flag is bool
         && (!d.flag || isHQ() || isSA() || me().get('school','ALL') == 'ALL' || d.flagSchool == me().school);
     }
+    // A conversation participant may append one authored post, never rewrite an earlier post.
+    // SA's explicit backup/administrative operations retain the existing privileged path.
+    function appendOrUnchanged(old, next) {
+      let a = old.get('posts', []);
+      let b = next.get('posts', []);
+      return (a == b && next.get('lastBy','') == old.get('lastBy','') &&
+        next.get('lastMs',0) == old.get('lastMs',0))
+        || (a is list && b is list && b.size() == a.size() + 1 &&
+          b == a.concat([b[a.size()]]) &&
+          b[a.size()].get('by','') == request.auth.uid && next.get('lastBy','') == request.auth.uid);
+    }
     match /msgs/{id} {
       allow read: if messageReader(resource.data);
       allow create: if mailOfficer() || directMessage(request.resource.data)
@@ -566,9 +578,9 @@ service cloud.firestore {
       allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','addrBy','resolvedBy','resolvedAtMs','posts','lastMs','lastBy','readBy'])
             && request.resource.data.status in ['open','addressed']
             && request.resource.data.get('resolvedBy','') == request.auth.uid
-            && request.resource.data.lastBy == request.auth.uid && flagHandler(resource.data))
+            && request.resource.data.lastBy == request.auth.uid && flagHandler(resource.data) && appendOrUnchanged(resource.data, request.resource.data))
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['posts','lastMs','lastBy','readBy','endorsed'])
-            && messageReader(resource.data)) || mailOfficer();
+            && messageReader(resource.data) && appendOrUnchanged(resource.data, request.resource.data)) || (mailOfficer() && appendOrUnchanged(resource.data, request.resource.data)) || isSA();
       allow delete: if isSA();
     }
     // Photos are individually bounded and inherit the parent conversation's access.
