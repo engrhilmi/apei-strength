@@ -1,0 +1,57 @@
+name: Publish signed mandatory updates (all 3 editions)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: managed-release
+  cancel-in-progress: false
+jobs:
+  signing-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify release-signing secrets are available
+        env:
+          TAURI_PUB: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          APK_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          APK_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          APK_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          APK_KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PAID_SECRET: ${{ secrets.SP_PAID_LICENSE_SECRET }}
+        run: |
+          for k in TAURI_PUB TAURI_KEY APK_KEY APK_PW APK_ALIAS APK_KEY_PW PAID_SECRET; do
+            if [ -z "${!k}" ]; then echo "::error::Missing signing secret: $k. See docs/UPDATES.md."; exit 1; fi
+          done
+  verify:
+    uses: ./.github/workflows/transfer-checks.yml
+  build:
+    needs: [verify, signing-check]
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [own, demo, full]
+    uses: ./.github/workflows/build.yml
+    with:
+      variant: ${{ matrix.variant }}
+      dataset: multi
+      days: "30"
+      publish_release: false
+      managed_publish: true
+    secrets: inherit
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - name: Confirm public repository and publish edition-specific releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PUBLIC || { echo "::error::Managed download channels require a public repository. Do not make confidential school data public."; exit 1; }
+          node build/publish-updates.js built

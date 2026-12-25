@@ -1,0 +1,41 @@
+name: Build all Strength Portal editions (Windows + Android)
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'sw.js'
+      - 'firestore.rules'
+      - 'functions/**'
+      - 'firebase.json'
+      - 'test/**'
+      - '.github/workflows/transfer-checks.yml'
+      - 'build/**'
+      - 'packaging/**'
+      - '.github/workflows/build.yml'
+      - '.github/workflows/final-package.yml'
+  workflow_dispatch:
+
+# Each edition gets a Windows installer + portable EXE and Android APK.
+# Artifact-only; this workflow never publishes a release or deploys Firebase.
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/transfer-checks.yml
+  package:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [own, demo, full]
+    uses: ./.github/workflows/build.yml
+    with:
+      variant: ${{ matrix.variant }}
+      dataset: multi
+      days: "30"
+      publish_release: false
+    secrets: inherit

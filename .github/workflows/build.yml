@@ -5,6 +5,41 @@ name: Build EXE + APK
 # Windows is built with Tauri (lean native, uses WebView2 — a few MB, not ~80 MB);
 # Android with Capacitor. Same single index.html source for both.
 on:
+  workflow_call:
+    inputs:
+      variant:
+        type: string
+        required: true
+      icon_url:
+        type: string
+        default: ""
+      dataset:
+        type: string
+        default: multi
+      days:
+        type: string
+        default: "30"
+      kill_url:
+        type: string
+        default: ""
+      contact:
+        type: string
+        default: "the owner of this software"
+      owner:
+        type: string
+        default: "Strength Portal"
+      firebase_config:
+        type: string
+        default: ""
+      license_secret:
+        type: string
+        default: ""
+      publish_release:
+        type: boolean
+        default: false
+      managed_publish:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       variant:
@@ -38,9 +73,15 @@ on:
       license_secret:
         description: "full only: licence-key secret (buyers must enter a key to activate; leave blank = no key required)"
         default: ""
+      publish_release:
+        description: "Publish a GitHub Release after both platforms build successfully"
+        type: boolean
+        default: true
 
 jobs:
   build:
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -79,8 +120,17 @@ jobs:
         run: node build/make-full.js --firebase=buyer-fb.json --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --kill-url="${{ inputs.kill_url }}" --app-version=${{ github.run_number }} --out=${{ steps.cfg.outputs.dir }}/index.html
 
       - name: Build the web app (full, buyer connects own)
-        if: inputs.variant == 'full' && inputs.firebase_config == ''
+        if: inputs.variant == 'full' && inputs.firebase_config == '' && inputs.managed_publish != true
         run: node build/make-full.js --owner="${{ inputs.owner }}" --contact="${{ inputs.contact }}" --license-secret="${{ inputs.license_secret }}" --kill-url="${{ inputs.kill_url }}" --app-version=${{ github.run_number }} --out=${{ steps.cfg.outputs.dir }}/index.html
+
+      - name: Build the standard managed paid edition (licensed, buyer connects own cloud)
+        if: inputs.variant == 'full' && inputs.managed_publish == true
+        shell: bash
+        env:
+          PAID_SECRET: ${{ secrets.SP_PAID_LICENSE_SECRET }}
+        run: |
+          test -n "$PAID_SECRET" || { echo "::error::Missing SP_PAID_LICENSE_SECRET"; exit 1; }
+          node build/make-full.js --owner="Strength Portal" --contact="the owner of this software" --license-secret="$PAID_SECRET" --app-version="${{ github.run_number }}" --out="${{ steps.cfg.outputs.dir }}/index.html"
 
       - name: Build the web app (own = personal, real Firebase + APEIs branding, unmodified)
         if: inputs.variant == 'own'
@@ -143,18 +193,17 @@ jobs:
             c.app.windows[0].title=process.argv[1];
             fs.writeFileSync("tauri.conf.json",JSON.stringify(c,null,2));
           ' "${{ steps.icon.outputs.name }}"
-      - name: Enable Tauri auto-updater (optional — only if signing secrets are set)
-        if: matrix.kind == 'exe'
+      - name: Enable signed managed updater for standard editions
+        if: matrix.kind == 'exe' && inputs.firebase_config == '' && inputs.license_secret == '' && inputs.kill_url == '' && inputs.icon_url == '' && inputs.owner == 'Strength Portal' && inputs.contact == 'the owner of this software' && inputs.dataset == 'multi' && inputs.days == '30' && (inputs.variant != 'full' || inputs.managed_publish == true)
         shell: bash
         env:
           PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
-          ENDPOINT: ${{ vars.TAURI_UPDATER_ENDPOINT }}
+          SIGNKEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          if [ -n "$PUBKEY" ] && [ -n "$ENDPOINT" ]; then
-            node build/tauri-updater.js "$PUBKEY" "$ENDPOINT"
-            echo "SP_UPDATER=on" >> $GITHUB_ENV
+          if [ -n "$PUBKEY" ] && [ -n "$SIGNKEY" ]; then
+            node build/tauri-updater.js "$PUBKEY" "https://github.com/$GITHUB_REPOSITORY/releases/download/managed-${{ inputs.variant }}/update.json"
           else
-            echo "No TAURI_UPDATER_PUBKEY secret / TAURI_UPDATER_ENDPOINT var — building without auto-updater."
+            echo "Signing keys missing — this EXE cannot receive managed signed updates."
           fi
       - name: Build the Tauri app
         if: matrix.kind == 'exe'
@@ -168,8 +217,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist/exe
-          cp packaging/tauri/src-tauri/target/release/bundle/nsis/*.exe "dist/exe/Strength-Portal-Setup.exe" || echo "no installer found"
-          cp packaging/tauri/src-tauri/target/release/strength-portal.exe "dist/exe/Strength-Portal-portable.exe" || echo "no portable exe found"
+          cp packaging/tauri/src-tauri/target/release/bundle/nsis/*.exe "dist/exe/Strength-Portal-Setup.exe"
+          cp packaging/tauri/src-tauri/target/release/strength-portal.exe "dist/exe/Strength-Portal-portable.exe"
           # auto-updater artifacts (only present when signing is enabled)
           cp packaging/tauri/src-tauri/target/release/bundle/nsis/*.sig "dist/exe/" 2>/dev/null || true
           ls -la dist/exe || true
@@ -178,6 +227,7 @@ jobs:
         with:
           name: Strength-Portal-${{ inputs.variant }}-exe
           path: dist/exe/*
+          if-no-files-found: error
 
       # ---- Android APK ----
       - uses: actions/setup-java@v4
@@ -193,6 +243,15 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npx cap add android
+      - name: Set Android release version
+        if: matrix.kind == 'apk'
+        shell: bash
+        run: |
+          g=packaging/capacitor/android/app/build.gradle
+          V=$(node -p 'require("./packaging/tauri/src-tauri/tauri.conf.json").version')
+          VC=$(node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); console.log(a*10000+b*100+c)' "$V")
+          sed -i -E "s/versionCode [0-9]+/versionCode $VC/; s/versionName \"[^\"]+\"/versionName \"$V\"/" "$g"
+          grep -E 'version(Code|Name)' "$g"
       - name: Raise minSdk to 23 (Capgo OTA plugin / androidx.work needs API 23+)
         if: matrix.kind == 'apk'
         shell: bash
@@ -246,6 +305,10 @@ jobs:
             echo "task=assembleDebug" >> $GITHUB_OUTPUT
             echo "apk=android/app/build/outputs/apk/debug/app-debug.apk" >> $GITHUB_OUTPUT
           fi
+      - name: Enable managed installer on standard signed APK
+        if: matrix.kind == 'apk' && steps.sign.outputs.task == 'assembleRelease' && inputs.firebase_config == '' && inputs.license_secret == '' && inputs.kill_url == '' && inputs.icon_url == '' && inputs.owner == 'Strength Portal' && inputs.contact == 'the owner of this software' && inputs.dataset == 'multi' && inputs.days == '30' && (inputs.variant != 'full' || inputs.managed_publish == true)
+        shell: bash
+        run: node build/android-updater.js "$GITHUB_REPOSITORY" "${{ inputs.variant }}"
       - name: Build APK
         if: matrix.kind == 'apk'
         working-directory: packaging/capacitor/android
@@ -273,11 +336,12 @@ jobs:
         with:
           name: Strength-Portal-${{ inputs.variant }}-apk
           path: dist/apk/*.apk
+          if-no-files-found: error
 
   # Publish the built EXE + APK to the Releases page (easy, shareable downloads)
   release:
     needs: build
-    if: ${{ always() }}
+    if: ${{ inputs.publish_release && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
