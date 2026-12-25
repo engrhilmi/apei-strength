@@ -19,7 +19,29 @@ const server=http.createServer((q,r)=>{r.writeHead(200,{'Content-Type':'text/htm
  let state=await st(),entry=Object.entries(state.msgs||{}).find(([_,x])=>x.subj==='Synthetic direct conversation');assert.ok(entry,'message saved');assert.ok(entry[1].parts.includes(seed.C.uid));assert.ok(entry[1].parts.includes(seed.H.uid));assert.ok(entry[1].posts[0].photos?.length);assert.ok(state.msgPhotos[entry[1].posts[0].photos[0]]);console.log('PASS direct message, CC and photo stored');
  await go(seed.C.uid,'mail?mt='+entry[0]);await page.getByText('Synthetic direct conversation',{exact:true}).first().waitFor();await page.locator('[data-act=v62Photo]').click();await page.locator('#modalRoot img').waitFor();await page.locator('#modalRoot [data-act=closeModal]').click();await page.locator('[data-act=v62Forward]').first().click();await page.locator('#v62To').selectOption(seed.H.uid);await page.locator('[data-act=v62Send]').click();await page.waitForTimeout(600);state=await st();assert.ok(Object.values(state.msgs).some(x=>x.subj==='Fwd: Synthetic direct conversation'&&x.posts[0].photos?.length));console.log('PASS recipient opens photo and forwards message with copied photo');
  await go(seed.T.uid,'mail');await page.locator('[data-act=v62Flag]').click();await page.locator('#v62Subject').fill('Synthetic flag');await page.locator('#v62Text').fill('Please review a sample discrepancy');await page.locator('[data-act=v62Send]').click();await page.waitForTimeout(600);entry=Object.entries((await st()).msgs).find(([_,x])=>x.subj==='Synthetic flag');assert.ok(entry?.[1].flag);await go(seed.C.uid,'mail?b=flags&mt='+entry[0]);await page.locator('[data-act=v62FlagStatus]').click();await page.locator('#v62Resolution').fill('Checked and corrected');await page.locator('[data-act=v62Resolve]').click();await page.waitForTimeout(600);assert.equal((await st()).msgs[entry[0]].status,'addressed');console.log('PASS teacher raises flag; concerned clerk records resolution');
- await go(seed.SA.uid,'mail?b=all');await page.getByText('Conversation oversight',{exact:true}).waitFor();assert.match(await page.locator('body').innerText(),/Synthetic direct conversation/);assert.match(await page.locator('body').innerText(),/Synthetic flag/);console.log('PASS Super Admin all conversations');
+ 
+await go(seed.SA.uid,'mail?b=all');
+
+await page.getByText('Conversation oversight',{
+  exact:true
+}).waitFor();
+
+const oversight=page.locator('#v643OversightRows');
+
+await oversight.getByRole('button',{
+  name:'Synthetic direct conversation',
+  exact:true
+}).waitFor({state:'visible',timeout:15000});
+
+await oversight.getByRole('button',{
+  name:'Synthetic flag',
+  exact:true
+}).waitFor({state:'visible',timeout:15000});
+
+assert.match(await oversight.innerText(),/Synthetic direct conversation/);
+assert.match(await oversight.innerText(),/Synthetic flag/);
+
+console.log('PASS Super Admin all conversations');
  await go(seed.SA.uid,'dash');await page.locator('[data-chg=dashDay]').fill(seed.yday);await page.locator('[data-chg=dashDay]').dispatchEvent('change');await page.waitForTimeout(1400);assert.match(await page.locator('body').innerText(),/selected calendar day/);assert.match(await page.locator('body').innerText(),/Not recorded|snapshot/);assert.match(await page.locator('body').innerText(),/Daily entry status/);console.log('PASS history dashboard uses date-bounded metrics');
  await page.setViewportSize({width:390,height:844});await go(seed.T.uid,'mail');await page.locator('[data-act=v62Compose]').click();await page.locator('#v62To').waitFor();assert.equal(await page.locator('#v62ComposeCamera').getAttribute('capture'),'environment');console.log('PASS mobile compose with camera control');
  assert.deepEqual(errors,[]);console.log('BROWSER PASS — all v6.2 flows, no uncaught page errors');
