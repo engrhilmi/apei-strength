@@ -1,0 +1,127 @@
+# Add once at .github/workflows/refresh-current-downloads.yml.
+# Refreshes the owner's existing downloads-current release; no Firebase writes.
+name: Refresh permanent download links
+
+on:
+  workflow_run:
+    workflows: ["Publish signed mandatory updates (all 3 editions)"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Run ID of a successful all-three-editions build on main"
+        required: true
+        type: string
+      confirm_public_downloads:
+        description: "I have verified all three editions, licensing and signing, and intend to publish these nine files"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: refresh-downloads-current
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && inputs.confirm_public_downloads == true)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: ${{ github.event.workflow_run.id || inputs.source_run_id }}
+      SOURCE_EVENT: ${{ github.event_name }}
+      TAG: downloads-current
+    steps:
+      - name: Check successful trusted source run and existing release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]] || { echo "::error::Invalid Actions run ID"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > source.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .head_repository.full_name == $repo and .head_branch == "main" and
+            .status == "completed" and .conclusion == "success" and
+            (.name == "Publish signed mandatory updates (all 3 editions)" or
+             .name == "Build all Strength Portal editions (Windows + Android)")
+          ' source.json >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          jq -e '(.draft == false) and (.immutable != true)' release.json >/dev/null ||
+            { echo "::error::Existing downloads-current release is a draft or immutable"; exit 1; }
+          # Reject a run older than the most recent completed refresh, if marked.
+          python3 - <<'PY'
+          import json,re,datetime
+          src=json.load(open("source.json")); rel=json.load(open("release.json"))
+          body=rel.get("body") or ""
+          m=re.search(r"<!-- sp-download-source-created: ([^ ]+) -->",body)
+          if m and m.group(1)>src["created_at"]:
+              raise SystemExit("Refusing to replace downloads with an older build")
+          PY
+      - name: Download all six matching artifacts
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SOURCE_RUN }}
+          pattern: Strength-Portal-*
+          path: built
+          merge-multiple: false
+      - name: Prepare all nine files using the owner's existing names
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p current
+          for edition in own demo full; do
+            cp "built/Strength-Portal-$edition-exe/Strength-Portal-Setup.exe" "current/Strength-Portal-$edition-Setup.exe"
+            cp "built/Strength-Portal-$edition-exe/Strength-Portal-portable.exe" "current/Strength-Portal-$edition-portable.exe"
+            cp "built/Strength-Portal-$edition-apk/Strength-Portal.apk" "current/Strength-Portal-$edition.apk"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          paths=list(Path("current").iterdir())
+          assert len(paths)==9, "Expected exactly nine files"
+          for p in paths:
+              assert p.is_file() and p.stat().st_size>10000, f"Missing/invalid file {p}"
+              with p.open("rb") as f: signature=f.read(4)
+              if p.suffix==".exe": assert signature[:2]==b"MZ", f"Invalid EXE: {p}"
+              else:
+                  assert signature==b"PK\x03\x04", f"Invalid APK: {p}"
+                  with ZipFile(p) as z: assert "AndroidManifest.xml" in z.namelist(), f"Missing manifest: {p}"
+          print("All nine files validated; this is a structural check, not a signature verification.")
+          PY
+          sha256sum current/* > current-sha256.txt
+      - name: Refresh existing release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Fixed tag and filenames preserve all nine README/download URLs.
+          gh release upload "$TAG" current/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > after.json
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          rel=json.load(open("after.json")); assets={a["name"]:a for a in rel["assets"]}
+          for p in pathlib.Path("current").iterdir():
+              a=assets.get(p.name)
+              assert a and a["size"]==p.stat().st_size and a["state"]=="uploaded", f"Upload not confirmed: {p.name}"
+              if a.get("digest"):
+                  assert a["digest"]=="sha256:"+hashlib.sha256(p.read_bytes()).hexdigest(), f"Hash mismatch: {p.name}"
+          PY
+          # Preserve the release's existing description and record the successful source run.
+          python3 - <<'PY'
+          import json,re,pathlib
+          src=json.load(open("source.json")); rel=json.load(open("after.json"))
+          body=re.sub(r"\n?<!-- sp-download-source-created: [^ ]+ -->", "", rel.get("body") or "")
+          body=re.sub(r"\n?<!-- sp-download-source-run: [0-9]+ -->", "", body)
+          body=body.rstrip()+"\n\n<!-- sp-download-source-created: "+src["created_at"]+" -->\n<!-- sp-download-source-run: "+str(src["id"])+" -->\n"
+          pathlib.Path("release-notes.md").write_text(body)
+          PY
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md
+          echo "All nine permanent download links refreshed from run $SOURCE_RUN."
