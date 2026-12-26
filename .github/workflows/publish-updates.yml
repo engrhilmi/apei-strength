@@ -26,6 +26,8 @@ jobs:
   verify:
     uses: ./.github/workflows/transfer-checks.yml
   build:
+    permissions:
+      contents: write
     needs: [verify, signing-check]
     strategy:
       fail-fast: false
