@@ -1,0 +1,180 @@
+name: Validate signing credentials (no builds)
+on:
+  workflow_dispatch:
+    inputs:
+      check_release:
+        description: Also check readiness to publish a new version
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      check_release:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Validate Tauri key file formats
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          for name in ("TAURI_UPDATER_PUBKEY", "TAURI_SIGNING_PRIVATE_KEY"):
+              try:
+                  lines = base64.b64decode(os.environ[name].strip(), validate=True).splitlines()
+                  assert len(lines) == 2 and lines[0].startswith(b"untrusted comment:")
+                  raw = base64.b64decode(lines[1], validate=True)
+                  if name.endswith("PUBKEY"):
+                      assert len(raw) == 42 and raw[:2] == b"Ed"
+                  else:
+                      assert len(raw) > 42
+              except Exception:
+                  raise SystemExit(f"::error::{name}: missing or invalid Tauri key-file contents")
+              print(f"PASS {name}: key-file format")
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install verification tools
+        run: |
+          npm install --global @tauri-apps/cli@^2
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign
+      - name: Sign and verify a disposable file using the actual secrets
+        env:
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          printf '%s' 'Strength Portal signing probe' > "$tmp/probe.txt"
+          printf '%s' "$TAURI_UPDATER_PUBKEY" | base64 -d > "$tmp/public.key"
+          if ! tauri signer sign "$tmp/probe.txt" >"$tmp/sign.log" 2>&1; then
+            echo "::error::Tauri could not sign the probe. Check the private key and its password."
+            exit 1
+          fi
+          if ! base64 -d < "$tmp/probe.txt.sig" > "$tmp/probe.minisig"; then
+            echo "::error::Tauri generated an unreadable signature."
+            exit 1
+          fi
+          if ! minisign -Vm "$tmp/probe.txt" -p "$tmp/public.key" -x "$tmp/probe.minisig" -q >"$tmp/verify.log" 2>&1; then
+            echo "::error::Signature does not verify against TAURI_UPDATER_PUBKEY. Use the matching key pair."
+            exit 1
+          fi
+          echo "PASS Windows: private key, password and matching public key"
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Validate the keystore and sign a disposable JAR
+        env:
+          APK_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          APK_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          APK_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          APK_KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          export KEYSTORE_FILE="$tmp/release.keystore"
+          python3 - <<'PY'
+          import base64, os
+          try:
+              assert all(os.environ.get(n) for n in ("APK_KEY","APK_PW","APK_ALIAS","APK_KEY_PW"))
+              raw = base64.b64decode(os.environ["APK_KEY"].strip(), validate=True)
+              assert len(raw) > 100 and (raw[:1] == b"\x30" or raw[:4] == b"\xfe\xed\xfe\xed")
+          except Exception:
+              raise SystemExit("::error::ANDROID_KEYSTORE_BASE64 is missing or not an encoded PKCS12/JKS keystore, or a password/alias is missing.")
+          if raw[:1] == b"\x30" and os.environ["APK_PW"] != os.environ["APK_KEY_PW"]:
+              raise SystemExit("::error::For your PKCS12 keystore, enter the same keystore and key password.")
+          with open(os.environ["KEYSTORE_FILE"],"wb") as f:
+              f.write(raw)
+          print("PASS Android: keystore encoding")
+          PY
+          if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass:env APK_PW -alias "$APK_ALIAS" >"$tmp/list.log" 2>&1; then
+            echo "::error::Cannot open the Android keystore with the configured store password and alias."
+            exit 1
+          fi
+          printf '%s' 'Strength Portal signing probe' > "$tmp/probe.txt"
+          jar --create --file "$tmp/probe.jar" -C "$tmp" probe.txt
+          if ! jarsigner -keystore "$KEYSTORE_FILE" -storepass:env APK_PW -keypass:env APK_KEY_PW "$tmp/probe.jar" "$APK_ALIAS" >"$tmp/sign.log" 2>&1; then
+            echo "::error::Cannot sign using the Android alias and key password."
+            exit 1
+          fi
+          if ! jarsigner -verify "$tmp/probe.jar" >"$tmp/verify.log" 2>&1; then
+            echo "::error::Android test signature failed verification."
+            exit 1
+          fi
+          echo "PASS Android: keystore, store password, alias and usable private key"
+  paid-license:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check presence of the stable paid license secret
+        env:
+          PAID_SECRET: ${{ secrets.SP_PAID_LICENSE_SECRET }}
+        run: |
+          test -n "$PAID_SECRET" || { echo "::error::Missing SP_PAID_LICENSE_SECRET"; exit 1; }
+          echo "PASS Paid: license secret present (activation still requires a device test)"
+  publication-readiness:
+    if: inputs.check_release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check repository visibility, download release and version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          repo = os.environ["GITHUB_REPOSITORY"]
+          def api(p, missing=False):
+              r = subprocess.run(["gh","api",p],capture_output=True,text=True)
+              if r.returncode:
+                  if missing and "HTTP 404" in r.stderr:
+                      return None
+                  raise SystemExit("::error::GitHub API check failed for " + p)
+              return json.loads(r.stdout)
+          def semver(v):
+              if not isinstance(v,str) or not re.fullmatch(r"\d+\.\d+\.\d+",v):
+                  raise SystemExit("::error::Invalid release version in configuration or release notes")
+              return tuple(map(int,v.split(".")))
+          if os.environ["GITHUB_REF"] != "refs/heads/main":
+              raise SystemExit("::error::Publish only from main.")
+          if api("repos/"+repo)["visibility"] != "public":
+              raise SystemExit("::error::Managed download channels need public release access. Never expose private school data to achieve this.")
+          v = json.loads(Path("packaging/tauri/src-tauri/tauri.conf.json").read_text())["version"]
+          current = api("repos/"+repo+"/releases/tags/downloads-current")
+          if current.get("draft") or current.get("immutable"):
+              raise SystemExit("::error::downloads-current must exist and be a published, mutable release.")
+          if not Path(".github/workflows/refresh-current-downloads.yml").is_file():
+              raise SystemExit("::error::The permanent-download refresh workflow is missing.")
+          for edition in ("own","demo","full"):
+              channel=api("repos/"+repo+"/releases/tags/managed-"+edition, True)
+              if channel:
+                  if channel.get("draft") or channel.get("immutable"):
+                      raise SystemExit("::error::Managed channel is draft or immutable: "+edition)
+                  try:
+                      prior=json.loads(channel.get("body") or "{}").get("version")
+                  except Exception:
+                      raise SystemExit("::error::Malformed managed-channel release notes: "+edition)
+                  if prior and semver(prior) >= semver(v):
+                      raise SystemExit("::error::Version "+v+" is not newer than "+edition+" channel "+prior+". If a release was partially published, diagnose it before incrementing or deleting tags.")
+          print("PASS Publication readiness: "+v+", public repository, download release and channel versions")
+          PY
