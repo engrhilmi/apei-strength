@@ -125,3 +125,10 @@ jobs:
           PY
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md
           echo "All nine permanent download links refreshed from run $SOURCE_RUN."
+      - name: Publish Google Drive download manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
+            jq '.assets |= map(select(.name != "downloads-manifest.json"))' > downloads-manifest.json
+          gh release upload "$TAG" downloads-manifest.json --repo "$GITHUB_REPOSITORY" --clobber
