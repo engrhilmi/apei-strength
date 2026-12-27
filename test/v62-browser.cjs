@@ -26,20 +26,27 @@ await page.getByText('Conversation oversight',{
   exact:true
 }).waitFor();
 
-const oversight=page.locator('#v643OversightRows');
+const snapshot = await page.waitForFunction(() => {
+  const root = document.querySelector('#v643OversightRows');
+  if (!root) return null;
 
-await oversight.getByRole('button',{
-  name:'Synthetic direct conversation',
-  exact:true
-}).waitFor({state:'visible',timeout:15000});
+  const subjects = Array.from(
+    root.querySelectorAll('button[data-act="v643Review"]')
+  )
+    .filter(el => el.getClientRects().length > 0 &&
+      getComputedStyle(el).visibility === 'visible')
+    .map(el => el.innerText.trim());
 
-await oversight.getByRole('button',{
-  name:'Synthetic flag',
-  exact:true
-}).waitFor({state:'visible',timeout:15000});
+  return subjects.includes('Synthetic direct conversation') &&
+    subjects.includes('Synthetic flag') ? subjects : null;
 
-assert.match(await oversight.innerText(),/Synthetic direct conversation/);
-assert.match(await oversight.innerText(),/Synthetic flag/);
+}, undefined, {timeout: 15000});
+
+const subjects = await snapshot.jsonValue();
+await snapshot.dispose();
+
+assert.ok(subjects.includes('Synthetic direct conversation'));
+assert.ok(subjects.includes('Synthetic flag'));
 
 console.log('PASS Super Admin all conversations');
  await go(seed.SA.uid,'dash');await page.locator('[data-chg=dashDay]').fill(seed.yday);await page.locator('[data-chg=dashDay]').dispatchEvent('change');await page.waitForTimeout(1400);assert.match(await page.locator('body').innerText(),/selected calendar day/);assert.match(await page.locator('body').innerText(),/Not recorded|snapshot/);assert.match(await page.locator('body').innerText(),/Daily entry status/);console.log('PASS history dashboard uses date-bounded metrics');
