@@ -326,10 +326,10 @@ service cloud.firestore {
     match /restoreData/{id} { allow read, write: if isSA(); }
     // v4.71 complete backup & restore: the Super Admin may read every collection; he may write any collection
     // (except meta) only inside a restore window he opens himself (settings/app.restoreOpenUntil, at most a few minutes ahead)
-    match /{col}/{id} {
+match /{col}/{id} {
   allow read: if isSA() && !col.matches('parentRequest.*');
   allow write: if isSA() && col != 'meta' && !col.matches('ops.*') && !col.matches('parentRequest.*') && app().get('restoreOpenUntil', 0) > request.time.toMillis();
-    }
+ }
     match /{col}/{id} {
       allow write: if isSA() && col in ['settings','schools','strength','students','waiting','dcare','feeRet','trash'];
     }
