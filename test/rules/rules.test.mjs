@@ -36,10 +36,13 @@ await te.withSecurityRulesDisabled(async ctx=>{
   set('hrApplicants','hr1',{schools:['CEDAR'],name:'Synthetic applicant'});
   set('feeBill','bill1',{school:'CEDAR',by:'source'});
   set('waiting','wait1',{school:'CEDAR',name:'Synthetic applicant'});
-  set('pub','apply',{pool:true}); await b.commit();
+  set('pub','apply',{pool:true});
+  // Seed parent-request security fixtures with the same initialized client.
+  set('parentRequests','synthetic-request',{school:'CEDAR',status:'pending'});
+  set('parentRequestConfig','main',{enabled:true});
+  await b.commit();
 });
 console.log('PRODUCTION PERMISSIONS — unrelated roles/collections');
-await te.withSecurityRulesDisabled(async ctx=>{await put(ctx.firestore(),'parentRequests','synthetic-request',{school:'CEDAR',status:'pending'});await put(ctx.firestore(),'parentRequestConfig','main',{enabled:true});});
 for(const [label,client] of [['public',anon],['SA',sa],['DQ',hq],['school clerk',source],['teacher',teacher]]){
  await deny(label+' cannot directly read parent intake',()=>read(client,'parentRequests','synthetic-request'));
  await deny(label+' cannot directly write parent intake',()=>put(client,'parentRequests','unsafe',{school:'CEDAR',status:'completed'}));
