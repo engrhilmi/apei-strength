@@ -51,6 +51,7 @@ function parse(cfg,d){
  return {input,category};
 }
 function scoped(u,r,cfg){
+ if(!Array.isArray(r?.route)||!Number.isInteger(r.stage)||r.stage<0||r.stage>=r.route.length||!r.route.every(x=>ROLES.includes(x)))return false;
  if(top(u))return true;
  if(r.confidential)return false;
  const role=roleOf(u);
