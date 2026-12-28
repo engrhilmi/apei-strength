@@ -240,3 +240,6 @@ async function scheduleTick(){const ops=await getOps();await pollBackups();if(!o
  }catch(e){console.error("Scheduled school operation failed",sc.id,e.code||"error");}}
 }
 exports.spSchedule=onSchedule({...runOpts,schedule:"0 * * * *",timeZone:zone},scheduleTick);
+
+// Parent facilitation: server-only intake, routing and tracking.
+Object.assign(exports,require("./parent-requests").install(db));

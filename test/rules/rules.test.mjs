@@ -39,6 +39,13 @@ await te.withSecurityRulesDisabled(async ctx=>{
   set('pub','apply',{pool:true}); await b.commit();
 });
 console.log('PRODUCTION PERMISSIONS — unrelated roles/collections');
+await te.withSecurityRulesDisabled(async ctx=>{await put(ctx.firestore(),'parentRequests','synthetic-request',{school:'CEDAR',status:'pending'});await put(ctx.firestore(),'parentRequestConfig','main',{enabled:true});});
+for(const [label,client] of [['public',anon],['SA',sa],['DQ',hq],['school clerk',source],['teacher',teacher]]){
+ await deny(label+' cannot directly read parent intake',()=>read(client,'parentRequests','synthetic-request'));
+ await deny(label+' cannot directly write parent intake',()=>put(client,'parentRequests','unsafe',{school:'CEDAR',status:'completed'}));
+ await deny(label+' cannot directly modify parent configuration',()=>upd(client,'parentRequestConfig','main',{enabled:false}));
+}
+
 await allow('clerk reads own student',()=>read(source,'students','p1'));
 await deny('clerk cannot read other school student',()=>read(source,'students','other'));
 await deny('anonymous cannot read student',()=>read(anon,'students','p1'));

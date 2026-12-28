@@ -1,3 +1,5 @@
+> **v6.4.4 Parent Facilitation update:** See [deployment and pilot instructions](docs/PARENT-FACILITATION-V644.md). Public intake and optional AI are disabled until configured.
+
 # Strength Portal
 
 A ready-to-sell school **strength (enrolment) management** app — one file that runs

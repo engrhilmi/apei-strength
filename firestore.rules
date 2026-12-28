@@ -1003,5 +1003,17 @@ service cloud.firestore {
         || (isHQ() && onlyChanges(['dqRemarks','marks','status','updatedAt','updatedBy']));
       allow delete: if false;
     }
+    // Parent facilitation: all access is through validated backend callables.
+    // Even privileged client SDK users cannot bypass the request workflow.
+    match /parentRequests/{id} {
+      allow read, write: if false;
+      match /events/{eventId} { allow read, write: if false; }
+    }
+    match /parentRequestConfig/{id} {
+      allow read, write: if false;
+      match /events/{eventId} { allow read, write: if false; }
+    }
+    match /parentRequestDedup/{id} { allow read, write: if false; }
+    match /parentRequestLimits/{id} { allow read, write: if false; }
   }
 }

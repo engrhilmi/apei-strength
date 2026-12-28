@@ -1,0 +1,24 @@
+"use strict";
+if(!process.env.FIRESTORE_EMULATOR_HOST||!String(process.env.GCLOUD_PROJECT||"").startsWith("demo-"))throw Error("Use a disposable Firestore emulator.");
+const A=require("node:assert/strict"),{getFirestore}=require("firebase-admin/firestore"),{spParentRequestPublic,spParentRequestStaff}=require("../index"),{createHash}=require("node:crypto"),M=require("../parent-request-model");
+const db=getFirestore(),set=(c,id,d)=>db.collection(c).doc(id).set(d);
+const pub=data=>spParentRequestPublic.run({data,rawRequest:{ip:"127.0.0.2"}}),staff=(uid,data)=>spParentRequestStaff.run({data,auth:{uid,token:{}}});
+const id=key=>createHash("sha256").update("receipt:"+key).digest("hex");
+(async()=>{
+ await Promise.all([set("schools","PR-A",{name:"Sample A",classes:[{cl:"IV"}]}),set("schools","PR-B",{name:"Sample B",classes:[{cl:"IV"}]}),set("users","pr-clerk",{active:true,role:"clerk",school:"PR-A"}),set("users","pr-other",{active:true,role:"clerk",school:"PR-B"}),set("users","pr-dq",{active:true,role:"hq",school:"ALL"}),set("users","pr-sa",{active:true,role:"superadmin",school:"ALL"}),set("students","pr-pupil",{name:"Synthetic pupil",school:"PR-A",admNo:"PR123",cl:"IV",sec:"A",status:"On roll",gender:"b",cat:"Civilian"})]);
+ await A.rejects(staff("pr-clerk",{action:"saveConfig",config:{enabled:true}}),{code:"permission-denied"});
+ await staff("pr-sa",{action:"saveConfig",config:{...M.config(),enabled:true,schools:["PR-A","PR-B"]}});
+ A.equal((await pub({action:"catalog"})).schools.length,2);
+ const key="e".repeat(64), req={action:"submit",secret:key,school:"PR-A",category:"inter-transfer",parent:"Synthetic guardian",contact:"03001234567",student:"Synthetic pupil",admNo:"PR123",className:"IV",destination:"PR-B",message:"Synthetic transfer request"};
+ const r=await pub(req);A.equal(r.status,"verification");A.equal(r.student,undefined);A.equal((await pub(req)).reference,r.reference);
+ const rid=id(key);await A.rejects(staff("pr-other",{action:"verify",id:rid,revision:1,confirmed:true}),{code:"permission-denied"});
+ await staff("pr-clerk",{action:"verify",id:rid,revision:1,confirmed:true});
+ const t=await staff("pr-clerk",{action:"registerTransfer",id:rid,revision:2,classLevel:"IV"});A.match(t.transferId,/^TR-/);
+ A.equal((await staff("pr-clerk",{action:"registerTransfer",id:rid,revision:2,classLevel:"IV"})).transferId,t.transferId);
+ A.equal((await db.collection("tfrapps").doc(t.transferId).get()).data().status,"Pending");A.equal((await db.collection("students").doc("pr-pupil").get()).data().status,"On roll");
+ const complaint="f".repeat(64);await pub({action:"submit",secret:complaint,school:"PR-A",category:"complaint",parent:"Synthetic guardian",contact:"03001234567",message:"Confidential complaint"});
+ A.ok(!(await staff("pr-clerk",{action:"list"})).rows.some(r=>r.id===id(complaint)));
+ A.ok((await staff("pr-dq",{action:"list"})).rows.some(r=>r.id===id(complaint)));
+ await A.rejects(staff("pr-other",{action:"history",id:id(complaint)}),{code:"permission-denied"});
+ console.log("PASS real Firestore parent intake, private tracking, school isolation, TR handoff/idempotency and DQ complaint confidentiality.");
+})().then(()=>db.terminate()).catch(async e=>{console.error(e);await db.terminate();process.exitCode=1;});

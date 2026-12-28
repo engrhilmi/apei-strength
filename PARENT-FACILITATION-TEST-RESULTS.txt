@@ -1,0 +1,64 @@
+v6.4.4 — verification summary
+21/21 operations and parent request model/callable tests passed (new API tests use in-memory Firestore).
+13/13 existing linked-transfer workflow scenarios passed.
+4/4 existing v6.4.3 unit checks passed.
+Embedded source/demo JavaScript parses.
+Browser test could not launch: Chromium executable unavailable.
+Firestore emulator test not executed locally (emulator binary not installed).
+New browser and emulator cases registered in GitHub Actions; must pass before publishing.
+No live project deployment, AI key, signing, native installer, or Drive sync performed.
+
+PASS source alone offers Verify & send; destination never offers direct/bulk admission
+PASS external Approved request offers single and bulk Admit to receiver; Pending does not
+PASS unknown source is neither direct-admit nor linked eligible
+PASS wrong identity or already pending student rejected
+PASS stale second start is rejected before a write
+PASS sheet: verified send → allot → DQ approval produces −1/+1, linked request Transferred
+PASS bank: verified send → allot → DQ approval produces −1/+1, linked request Transferred
+PASS DQ return: keeps source student and parent link, allows a fresh allotment
+PASS receiver rejects; only source restores and clears link, strength unchanged
+PASS DQ rejects; source restores without count changes
+PASS receiver duplicate admission number blocked; linked request not admitted
+PASS destination race guard detects a newly occupied admission number
+PASS ordinary transfer duplicate-register fix and capacity helper remain functional
+RESULT: 13 passed, 0 failed (isolated workflow regression; not a browser or Firebase emulator test).
+
+PASS transfer historical confirmed count, unknown chronology, date and school scope
+PASS watchlist exact phrase boundary and case-insensitive review
+PASS compose, limits, menu and recipient/student wiring contracts
+PASS embedded classic script syntax
+RESULT: 4/4 v6.4.3 isolated checks passed; browser and native execution separate.
+
+
+> strength-portal-operations@6.4.4 test
+> node --test test/*.test.js
+
+✔ dates and Pakistan date boundary (34.75862ms)
+✔ exact role scope fails closed; head cannot open unrelated school or section / finance (1.088037ms)
+✔ daily marks distinguish identity even with duplicate names; report filtered by exact scope (0.853926ms)
+✔ approved calendar overrides weekends; no required teacher marking on holiday (0.254739ms)
+✔ monthly deduplicates source records and uses historical strength not section count (11.535073ms)
+✔ stable transferred student history flags duplicate same-day marks (0.733535ms)
+✔ legacy payment and arrears do not trigger a guessed outstanding amount (1.01157ms)
+✔ exact contact consent, Pakistan phone normalisation and duplicate delivery keys (3.582188ms)
+✔ invoice projection preserves frozen identifiers and line totals (0.844771ms)
+✔ explicitly enabled config only, sensible bounds (1.530737ms)
+✔ bank references preserve zeros, validate exact tokens and require each school to confirm (0.425819ms)
+✔ scoped custom rows honor student, exact section, class, school, all schools and approval (2.13901ms)
+✔ both PDF layouts emit valid PDFs with custom rows and long lists safely continued (186.378502ms)
+✔ permanent withdrawal, passed out, expulsion and transfer classification with legacy dates (27.388095ms)
+✔ active suspension remains on roll; reinstatement and later withdrawal remain historical (2.361258ms)
+✔ effective day takes precedence; Pakistan date boundary; rejected and void events excluded (21.678218ms)
+✔ configuration is fail-closed, complaint routing is immutable, custom category fields and scopes (2.569265ms)
+✔ transfer and phone validation; external inter-APEI has explicit source and target (0.296327ms)
+✔ DQ/SA oversight, confidential complaints, exact class/section routing, regional jurisdiction (1.066549ms)
+✔ callable end-to-end: submit, private tracking, reject cross-school, verify, register exactly one TR; no pupil write (25.347167ms)
+✔ complaint never reaches school queue; parent asks/answers securely; stale writes blocked (3.527172ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 647.044265

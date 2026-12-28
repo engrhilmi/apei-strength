@@ -1,0 +1,11 @@
+const {chromium}=require("playwright"),fs=require("fs"),http=require("http"),A=require("assert/strict");
+const html=fs.readFileSync(process.argv[2],"utf8");
+const server=http.createServer((q,r)=>{r.writeHead(200,{"Content-Type":"text/html"});r.end(html);});
+(async()=>{await new Promise(r=>server.listen(0,"127.0.0.1",r));const base="http://127.0.0.1:"+server.address().port+"/";const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,args:["--no-sandbox"]});
+try{const p=await b.newPage({viewport:{width:390,height:844}}),errors=[];p.on("pageerror",e=>errors.push(e.message));await p.route("**/*",r=>r.request().url().startsWith(base)?r.continue():r.abort());await p.goto(base+"?request=1");
+ await p.locator('[data-pr-page=assistant]').first().waitFor();await p.locator('[data-pr-page=assistant]').first().click();
+ await p.locator("#prNatural").fill("میرے بچے کا تبادلہ کرنا ہے");await p.locator("#prSuggest").click();
+ A.equal(await p.locator("#pr_category").inputValue(),"intra-transfer");await p.locator("#pr_school").selectOption("DEMO-A");await p.locator("#pr_destination").selectOption("DEMO-B");A.equal(await p.locator("#pr_message").inputValue(),"میرے بچے کا تبادلہ کرنا ہے");
+ A.equal(await p.locator("#prForm button").isDisabled(),true);await p.locator("#prLang").selectOption("ur");A.equal(await p.locator("#pr_message").inputValue(),"میرے بچے کا تبادلہ کرنا ہے");
+ A.deepEqual(errors,[]);console.log("PASS mobile public guide, multilingual category suggestion, preserved form, demo submission disabled, no staff login.");
+}finally{await b.close();server.close();}})().catch(e=>{console.error(e);server.close();process.exitCode=1;});
